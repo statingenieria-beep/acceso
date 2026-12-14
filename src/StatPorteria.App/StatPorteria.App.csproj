@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Permite compilar (no ejecutar) la app desde Linux o macOS, por ejemplo en CI. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>STAT Porteria</AssemblyName>
+    <RootNamespace>StatPorteria.App</RootNamespace>
+    <Product>STAT Portería</Product>
+    <Company>STAT S.A.S.</Company>
+    <Version>1.0.0</Version>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StatPorteria.Core\StatPorteria.Core.csproj" />
+  </ItemGroup>
+
+</Project>

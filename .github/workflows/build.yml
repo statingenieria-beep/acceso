@@ -1,0 +1,31 @@
+name: Compilar y probar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Pruebas
+        run: dotnet test tests/StatPorteria.Core.Tests -c Release
+
+      - name: Publicar ejecutable para Windows
+        run: >
+          dotnet publish src/StatPorteria.App -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: STAT-Porteria-win-x64
+          path: publish/
