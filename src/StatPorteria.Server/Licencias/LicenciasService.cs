@@ -1,0 +1,324 @@
+using System.Text.Json;
+using Npgsql;
+using StatPorteria.Core.Common;
+using StatPorteria.Server.Datos;
+using StatPorteria.Server.Seguridad;
+
+namespace StatPorteria.Server.Licencias;
+
+public sealed record Edificio(Guid Id, string Nombre, string? Nit, string? Contacto, bool Activo, DateTime Creado);
+
+public sealed record Licencia(Guid Id, Guid EdificioId, int Puestos, DateOnly Vence, string Estado, string? Nota,
+    int PuestosActivos, DateTime Creada);
+
+public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto);
+
+/// <summary>Contenido firmado que recibe el programa de portería. Se verifica con la clave pública.</summary>
+public sealed record DatosLicencia(
+    Guid LicenciaId, Guid EdificioId, string Edificio, Guid PuestoId, string Puesto, int Puestos,
+    DateOnly Vence, string Estado, DateTime Emitida, DateTime ValidaSinConexionHasta);
+
+public sealed record LicenciaFirmada(string Datos, string Firma);
+
+/// <summary>Edificios, licencias y puestos (PC de portería activados).</summary>
+public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
+{
+    /// <summary>Días que el programa sigue funcionando sin poder renovar la licencia con el servidor.</summary>
+    public static readonly TimeSpan GraciaSinConexion = TimeSpan.FromDays(15);
+
+    public TimeProvider Reloj { get; init; } = TimeProvider.System;
+
+    // ---------- Edificios ----------
+
+    public async Task<IReadOnlyList<Edificio>> ListarEdificiosAsync(CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            "SELECT id, nombre, nit, contacto, activo, creado FROM edificios ORDER BY activo DESC, lower(nombre)", c);
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var list = new List<Edificio>();
+        while (await r.ReadAsync(ct))
+            list.Add(new Edificio(r.GetGuid(0), r.GetString(1), Nulo(r, 2), Nulo(r, 3), r.GetBoolean(4), r.GetDateTime(5)));
+        return list;
+    }
+
+    public async Task<Edificio> GuardarEdificioAsync(Operador actor, Guid? id, string? nombre, string? nit, string? contacto,
+        CancellationToken ct = default)
+    {
+        var n = Texto(nombre, "el nombre del edificio", 3, 120, true)!;
+        var ni = Texto(nit, "el NIT", 0, 30, false);
+        var co = Texto(contacto, "el contacto", 0, 160, false);
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var nuevoId = id ?? Guid.NewGuid();
+        try
+        {
+            await using var cmd = new NpgsqlCommand(id is null
+                ? "INSERT INTO edificios(id, nombre, nit, contacto) VALUES ($1, $2, $3, $4)"
+                : "UPDATE edificios SET nombre = $2, nit = $3, contacto = $4, actualizado = now() WHERE id = $1", c, tx);
+            cmd.Parameters.AddWithValue(nuevoId);
+            cmd.Parameters.AddWithValue(n);
+            cmd.Parameters.AddWithValue((object?)ni ?? DBNull.Value);
+            cmd.Parameters.AddWithValue((object?)co ?? DBNull.Value);
+            if (await cmd.ExecuteNonQueryAsync(ct) == 0) throw new ValidationException("El edificio ya no existe.");
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            throw new ValidationException("Ya existe un edificio activo con ese nombre.");
+        }
+        await db.AuditarAsync(c, tx, actor.Id, nuevoId, id is null ? "Edificio creado" : "Edificio editado", n, ct);
+        await tx.CommitAsync(ct);
+        return (await ListarEdificiosAsync(ct)).Single(e => e.Id == nuevoId);
+    }
+
+    // ---------- Licencias ----------
+
+    public async Task<IReadOnlyList<Licencia>> ListarLicenciasAsync(Guid edificioId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            """
+            SELECT l.id, l.edificio_id, l.puestos, l.vence, l.estado, l.nota,
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)::int, l.creada
+            FROM licencias l WHERE l.edificio_id = $1 ORDER BY l.creada DESC
+            """, c);
+        q.Parameters.AddWithValue(edificioId);
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var list = new List<Licencia>();
+        while (await r.ReadAsync(ct))
+            list.Add(new Licencia(r.GetGuid(0), r.GetGuid(1), r.GetInt32(2), r.GetFieldValue<DateOnly>(3), r.GetString(4),
+                Nulo(r, 5), r.GetInt32(6), r.GetDateTime(7)));
+        return list;
+    }
+
+    /// <summary>Crea una licencia y devuelve su código de activación. El código solo se muestra esta vez.</summary>
+    public async Task<(Licencia Licencia, string Codigo)> CrearLicenciaAsync(Operador actor, Guid edificioId, int puestos,
+        DateOnly vence, string? nota, CancellationToken ct = default)
+    {
+        ValidarLicencia(puestos, vence);
+        var n = Texto(nota, "la nota", 0, 200, false);
+        var codigo = Tokens.CodigoActivacion();
+        var id = Guid.NewGuid();
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await using (var q = new NpgsqlCommand("SELECT activo FROM edificios WHERE id = $1", c, tx))
+        {
+            q.Parameters.AddWithValue(edificioId);
+            if (await q.ExecuteScalarAsync(ct) is not true) throw new ValidationException("Elige un edificio activo.");
+        }
+        await using (var cmd = new NpgsqlCommand(
+            "INSERT INTO licencias(id, edificio_id, puestos, vence, estado, codigo_hash, nota) VALUES ($1, $2, $3, $4, 'activa', $5, $6)", c, tx))
+        {
+            cmd.Parameters.AddWithValue(id);
+            cmd.Parameters.AddWithValue(edificioId);
+            cmd.Parameters.AddWithValue(puestos);
+            cmd.Parameters.AddWithValue(vence);
+            cmd.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
+            cmd.Parameters.AddWithValue((object?)n ?? DBNull.Value);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificioId, "Licencia creada", $"{puestos} puesto(s), vence {vence:yyyy-MM-dd}", ct);
+        await tx.CommitAsync(ct);
+        return ((await ListarLicenciasAsync(edificioId, ct)).Single(l => l.Id == id), codigo);
+    }
+
+    /// <summary>Cambia vencimiento y número de puestos (renovar o ampliar).</summary>
+    public async Task ActualizarLicenciaAsync(Operador actor, Guid licenciaId, int puestos, DateOnly vence, CancellationToken ct = default)
+    {
+        ValidarLicencia(puestos, vence);
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
+        await using (var q = new NpgsqlCommand(
+            "SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo", c, tx))
+        {
+            q.Parameters.AddWithValue(licenciaId);
+            if ((long)(await q.ExecuteScalarAsync(ct))! > puestos)
+                throw new ValidationException("Hay más puestos activados que los que quieres permitir. Desactiva alguno primero.");
+        }
+        await using (var u = new NpgsqlCommand(
+            "UPDATE licencias SET puestos = $2, vence = $3, actualizada = now() WHERE id = $1", c, tx))
+        {
+            u.Parameters.AddWithValue(licenciaId);
+            u.Parameters.AddWithValue(puestos);
+            u.Parameters.AddWithValue(vence);
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificio, "Licencia actualizada", $"{puestos} puesto(s), vence {vence:yyyy-MM-dd}", ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task CambiarEstadoAsync(Operador actor, Guid licenciaId, bool activa, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
+        await using (var u = new NpgsqlCommand("UPDATE licencias SET estado = $2, actualizada = now() WHERE id = $1", c, tx))
+        {
+            u.Parameters.AddWithValue(licenciaId);
+            u.Parameters.AddWithValue(activa ? "activa" : "suspendida");
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificio, activa ? "Licencia reactivada" : "Licencia suspendida", null, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>Genera un código nuevo (el anterior deja de servir). Los puestos ya activados siguen funcionando.</summary>
+    public async Task<string> NuevoCodigoAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
+    {
+        var codigo = Tokens.CodigoActivacion();
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
+        await using (var u = new NpgsqlCommand("UPDATE licencias SET codigo_hash = $2, actualizada = now() WHERE id = $1", c, tx))
+        {
+            u.Parameters.AddWithValue(licenciaId);
+            u.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificio, "Código de activación renovado", null, ct);
+        await tx.CommitAsync(ct);
+        return codigo;
+    }
+
+    // ---------- Puestos ----------
+
+    public async Task<IReadOnlyList<Puesto>> ListarPuestosAsync(Guid licenciaId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            "SELECT id, licencia_id, nombre, activo, activado, ultimo_contacto FROM puestos WHERE licencia_id = $1 ORDER BY activado", c);
+        q.Parameters.AddWithValue(licenciaId);
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var list = new List<Puesto>();
+        while (await r.ReadAsync(ct))
+            list.Add(new Puesto(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetDateTime(4),
+                r.IsDBNull(5) ? null : r.GetDateTime(5)));
+        return list;
+    }
+
+    public async Task DesactivarPuestoAsync(Operador actor, Guid puestoId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        Guid edificio;
+        await using (var q = new NpgsqlCommand(
+            "UPDATE puestos p SET activo = false FROM licencias l WHERE p.id = $1 AND l.id = p.licencia_id AND p.activo RETURNING l.edificio_id", c, tx))
+        {
+            q.Parameters.AddWithValue(puestoId);
+            edificio = await q.ExecuteScalarAsync(ct) as Guid? ?? throw new ValidationException("El puesto ya estaba desactivado.");
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificio, "Puesto desactivado", puestoId.ToString(), ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Activa un PC de portería con el código de la licencia. Devuelve el token secreto del puesto (el programa lo
+    /// guarda cifrado) y la licencia firmada.
+    /// </summary>
+    public async Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoAsync(string? codigo, string? nombrePuesto,
+        CancellationToken ct = default)
+    {
+        const string Invalido = "El código de activación no es válido.";
+        var normal = Tokens.NormalizarCodigo(codigo);
+        if (normal.Length != 16) throw new ValidationException(Invalido);
+        var nombre = Texto(nombrePuesto, "el nombre del puesto", 2, 60, true)!;
+
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        Guid licenciaId, edificioId; int puestos; DateOnly vence; string estado; bool edificioActivo;
+        await using (var q = new NpgsqlCommand(
+            """
+            SELECT l.id, l.edificio_id, l.puestos, l.vence, l.estado, e.activo
+            FROM licencias l JOIN edificios e ON e.id = l.edificio_id WHERE l.codigo_hash = $1 FOR UPDATE OF l
+            """, c, tx))
+        {
+            q.Parameters.AddWithValue(Tokens.Hash(normal));
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new ValidationException(Invalido);
+            licenciaId = r.GetGuid(0); edificioId = r.GetGuid(1); puestos = r.GetInt32(2);
+            vence = r.GetFieldValue<DateOnly>(3); estado = r.GetString(4); edificioActivo = r.GetBoolean(5);
+        }
+        if (estado != "activa" || !edificioActivo) throw new ValidationException("La licencia está suspendida. Comunícate con STAT.");
+        if (vence < Hoy()) throw new ValidationException("La licencia está vencida. Comunícate con STAT para renovarla.");
+        await using (var q = new NpgsqlCommand("SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo", c, tx))
+        {
+            q.Parameters.AddWithValue(licenciaId);
+            if ((long)(await q.ExecuteScalarAsync(ct))! >= puestos)
+                throw new ValidationException($"Esta licencia ya tiene {puestos} puesto(s) activado(s). Pide a STAT ampliarla o desactivar uno.");
+        }
+
+        var token = Tokens.Nuevo();
+        var puestoId = Guid.NewGuid();
+        await using (var ins = new NpgsqlCommand(
+            "INSERT INTO puestos(id, licencia_id, nombre, token_hash, ultimo_contacto) VALUES ($1, $2, $3, $4, now())", c, tx))
+        {
+            ins.Parameters.AddWithValue(puestoId);
+            ins.Parameters.AddWithValue(licenciaId);
+            ins.Parameters.AddWithValue(nombre);
+            ins.Parameters.AddWithValue(Tokens.Hash(token));
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, null, edificioId, "Puesto activado", nombre, ct);
+        await tx.CommitAsync(ct);
+        return (token, await LicenciaDePuestoAsync(token, ct) ?? throw new InvalidOperationException());
+    }
+
+    /// <summary>Licencia firmada y actualizada para el puesto dueño del token; null si el token no sirve.</summary>
+    public async Task<LicenciaFirmada?> LicenciaDePuestoAsync(string? token, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > 100) return null;
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            """
+            UPDATE puestos p SET ultimo_contacto = now()
+            FROM licencias l JOIN edificios e ON e.id = l.edificio_id
+            WHERE p.token_hash = $1 AND p.activo AND l.id = p.licencia_id
+            RETURNING l.id, e.id, e.nombre, p.id, p.nombre, l.puestos, l.vence,
+                      CASE WHEN e.activo THEN l.estado ELSE 'suspendida' END
+            """, c);
+        q.Parameters.AddWithValue(Tokens.Hash(token));
+        await using var r = await q.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        var ahora = Reloj.GetUtcNow().UtcDateTime;
+        var datos = new DatosLicencia(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3), r.GetString(4), r.GetInt32(5),
+            r.GetFieldValue<DateOnly>(6), r.GetString(7), ahora, ahora.Add(GraciaSinConexion));
+        var json = JsonSerializer.Serialize(datos, Json);
+        return new LicenciaFirmada(json, firma.Firmar(json));
+    }
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    // ---------- Internos ----------
+
+    private DateOnly Hoy() => DateOnly.FromDateTime(Reloj.GetUtcNow().UtcDateTime.AddHours(-5)); // hora de Colombia
+
+    private void ValidarLicencia(int puestos, DateOnly vence)
+    {
+        if (puestos is < 1 or > 50) throw new ValidationException("Los puestos deben estar entre 1 y 50.");
+        if (vence < Hoy()) throw new ValidationException("La fecha de vencimiento ya pasó.");
+        if (vence > Hoy().AddYears(5)) throw new ValidationException("El vencimiento no puede ser a más de 5 años.");
+    }
+
+    private static async Task<Guid> EdificioDeLicenciaAsync(NpgsqlConnection c, NpgsqlTransaction tx, Guid licenciaId, CancellationToken ct)
+    {
+        await using var q = new NpgsqlCommand("SELECT edificio_id FROM licencias WHERE id = $1 FOR UPDATE", c, tx);
+        q.Parameters.AddWithValue(licenciaId);
+        return await q.ExecuteScalarAsync(ct) as Guid? ?? throw new ValidationException("La licencia ya no existe.");
+    }
+
+    private static string? Texto(string? valor, string campo, int min, int max, bool requerido)
+    {
+        var t = TextKeys.Clean(valor);
+        if (t.Length == 0)
+        {
+            if (requerido) throw new ValidationException($"Escribe {campo}.");
+            return null;
+        }
+        if (t.Length < min || t.Length > max) throw new ValidationException($"Revisa {campo}: de {min} a {max} caracteres.");
+        if (t.Any(char.IsControl)) throw new ValidationException($"Revisa {campo}: tiene caracteres no válidos.");
+        return t;
+    }
+
+    private static string? Nulo(NpgsqlDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+}

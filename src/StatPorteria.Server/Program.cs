@@ -1,0 +1,81 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.RateLimiting;
+using Npgsql;
+using StatPorteria.Core.Common;
+using StatPorteria.Server.Api;
+using StatPorteria.Server.Datos;
+using StatPorteria.Server.Licencias;
+using StatPorteria.Server.Seguridad;
+
+var builder = WebApplication.CreateBuilder(args);
+var config = builder.Configuration;
+
+// ---------- Configuración (variables de entorno del docker-compose) ----------
+var conexion = config["STAT_DB"]
+    ?? throw new InvalidOperationException("Falta STAT_DB (cadena de conexión a PostgreSQL).");
+var claveMaestra = config["STAT_CLAVE_MAESTRA"];
+FirmaLicencias.ValidarClaveMaestra(claveMaestra);
+
+// ---------- Base de datos, migraciones, primer operador y clave de firma ----------
+var fuente = NpgsqlDataSource.Create(conexion);
+var db = new BaseServidor(fuente);
+await db.EsperarAsync(TimeSpan.FromSeconds(90));
+await db.MigrarAsync();
+var operadores = new Operadores(db);
+await operadores.CrearInicialSiFaltaAsync(config["STAT_ADMIN_USUARIO"], config["STAT_ADMIN_NOMBRE"], config["STAT_ADMIN_CLAVE"]);
+var firma = await FirmaLicencias.CargarOCrearAsync(db, claveMaestra!);
+
+builder.Services.AddSingleton(fuente);
+builder.Services.AddSingleton(db);
+builder.Services.AddSingleton(operadores);
+builder.Services.AddSingleton(firma);
+builder.Services.AddSingleton<LicenciasService>();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
+
+// Limita intentos de inicio de sesión y de activación por dirección IP (detrás de Cloudflare: CF-Connecting-IP).
+var limiteAcceso = int.TryParse(config["STAT_LIMITE_ACCESO_MINUTO"], out var lim) && lim > 0 ? lim : 10;
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("acceso", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        Api.IpCliente(ctx),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = limiteAcceso, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+
+var app = builder.Build();
+
+// Errores de validación → 400 con mensaje en español; el resto → 500 sin detalles internos.
+app.UseExceptionHandler(e => e.Run(async ctx =>
+{
+    var error = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
+    (ctx.Response.StatusCode, var mensaje) = error switch
+    {
+        ValidationException v => (StatusCodes.Status400BadRequest, v.Message),
+        BadHttpRequestException => (StatusCodes.Status400BadRequest, "La solicitud no es válida."),
+        _ => (StatusCodes.Status500InternalServerError, "Error interno del servidor."),
+    };
+    if (ctx.Response.StatusCode == 500 && app.Environment.IsDevelopment()) mensaje += " " + error;
+    await ctx.Response.WriteAsJsonAsync(new { error = mensaje });
+}));
+
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h["X-Content-Type-Options"] = "nosniff";
+    h["X-Frame-Options"] = "DENY";
+    h["Referrer-Policy"] = "no-referrer";
+    h["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'";
+    h["Cache-Control"] = ctx.Request.Path.StartsWithSegments("/api") ? "no-store" : "no-cache";
+    await next();
+});
+
+app.UseRateLimiter();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapApi();
+
+app.Run();
+
+/// <summary>Visible para las pruebas (WebApplicationFactory).</summary>
+public partial class Program;

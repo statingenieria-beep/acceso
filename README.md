@@ -16,6 +16,13 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 | 5 | Usuarios con inicio de sesión y roles (administrador y vigilante), registro de actividad | Hecha |
 | 6 | Aviso de datos personales, licencia e instalador | Pendiente |
 
+## Servidor (nube en el NAS)
+
+`src/StatPorteria.Server`: servicio ASP.NET Core (.NET 10) + PostgreSQL en Docker, pensado para el Synology de STAT.
+Etapa 1: edificios, licencias con código de activación, PC de portería activados, licencias firmadas (ECDSA P-256,
+válidas 15 días sin conexión) y un panel web para STAT. Instalación paso a paso: [servidor/INSTALAR.md](servidor/INSTALAR.md).
+Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponible (`STAT_TEST_PG`).
+
 ## Tecnología
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).

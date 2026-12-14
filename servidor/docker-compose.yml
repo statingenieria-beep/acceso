@@ -1,0 +1,57 @@
+# STAT Portería · servidor para el NAS (Synology Container Manager → Proyecto).
+# Antes de crear el proyecto, copia "ejemplo.env" como ".env" en esta misma carpeta y llena las claves.
+name: stat-porteria
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stat
+      POSTGRES_USER: stat
+      POSTGRES_PASSWORD: ${CLAVE_BASE_DATOS:?Falta CLAVE_BASE_DATOS en .env}
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stat -d stat"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Sin "ports": la base de datos no queda expuesta fuera de Docker.
+
+  servidor:
+    image: stat-porteria-servidor:latest
+    pull_policy: never   # la imagen se importa desde el archivo que genera GitHub
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STAT_DB: Host=db;Database=stat;Username=stat;Password=${CLAVE_BASE_DATOS}
+      STAT_CLAVE_MAESTRA: ${CLAVE_MAESTRA:?Falta CLAVE_MAESTRA en .env}
+      STAT_ADMIN_USUARIO: ${ADMIN_USUARIO:-admin}
+      STAT_ADMIN_NOMBRE: ${ADMIN_NOMBRE:-Administrador STAT}
+      STAT_ADMIN_CLAVE: ${ADMIN_CLAVE:?Falta ADMIN_CLAVE en .env}
+    ports:
+      - "${PUERTO:-8090}:8080"
+
+  # Copia diaria de la base de datos (comprimida) en ./copias. Conserva las últimas 30.
+  copias:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${CLAVE_BASE_DATOS}
+    volumes:
+      - ./copias:/copias
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/copias/stat-$$(date +%Y%m%d-%H%M).sql.gz
+          pg_dump -h db -U stat -d stat | gzip > "$$f.tmp" && mv "$$f.tmp" "$$f"
+          ls -1t /copias/stat-*.sql.gz | tail -n +31 | xargs -r rm -f
+          sleep 86400
+        done

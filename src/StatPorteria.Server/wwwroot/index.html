@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STAT Portería · Servidor</title>
+<link rel="stylesheet" href="estilos.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="barra">
+  <div class="marca"><span class="logo">ST</span><div><strong>STAT Portería</strong><small>Edificios y licencias</small></div></div>
+  <div id="sesion" hidden><span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button></div>
+</header>
+
+<main>
+  <section id="vista-login" class="tarjeta login" hidden>
+    <h1>Iniciar sesión</h1>
+    <form id="form-login">
+      <label for="l-usuario">Usuario</label>
+      <input id="l-usuario" autocomplete="username" required>
+      <label for="l-clave">Contraseña</label>
+      <input id="l-clave" type="password" autocomplete="current-password" required>
+      <button type="submit">Entrar</button>
+      <p class="error" id="l-error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="vista-panel" hidden>
+    <nav class="pestanas" aria-label="Secciones">
+      <button class="activa" data-pestana="edificios">Edificios y licencias</button>
+      <button data-pestana="actividad">Actividad</button>
+    </nav>
+
+    <div id="p-edificios" class="columnas">
+      <div class="tarjeta">
+        <div class="titulo"><h2>Edificios</h2></div>
+        <ul id="lista-edificios" class="lista"></ul>
+        <form id="form-edificio" class="compacto">
+          <h3>Nuevo edificio</h3>
+          <label for="e-nombre">Nombre *</label><input id="e-nombre" required maxlength="120">
+          <label for="e-nit">NIT</label><input id="e-nit" maxlength="30">
+          <label for="e-contacto">Contacto (nombre y teléfono)</label><input id="e-contacto" maxlength="160">
+          <button type="submit">Crear edificio</button>
+        </form>
+      </div>
+
+      <div class="tarjeta" id="detalle">
+        <p class="vacio" id="sin-edificio">Elige un edificio para ver sus licencias.</p>
+        <div id="con-edificio" hidden>
+          <h2 id="d-nombre"></h2>
+          <p class="gris" id="d-datos"></p>
+          <div id="codigo-nuevo" class="aviso" hidden>
+            <strong>Código de activación:</strong> <code id="codigo-valor"></code>
+            <p>Cópialo ahora: por seguridad no se vuelve a mostrar. Se escribe en el programa de portería al activarlo.</p>
+          </div>
+          <h3>Licencias</h3>
+          <table>
+            <thead><tr><th>Estado</th><th>Vence</th><th>Puestos</th><th>Nota</th><th>Acciones</th></tr></thead>
+            <tbody id="tabla-licencias"></tbody>
+          </table>
+          <form id="form-licencia" class="fila">
+            <h3>Nueva licencia</h3>
+            <label>Puestos (PC de portería) <input id="li-puestos" type="number" min="1" max="50" value="1" required></label>
+            <label>Vence <input id="li-vence" type="date" required></label>
+            <label>Nota <input id="li-nota" maxlength="200"></label>
+            <button type="submit">Crear licencia</button>
+          </form>
+          <h3>Puestos activados</h3>
+          <table>
+            <thead><tr><th>Nombre</th><th>Activado</th><th>Último contacto</th><th>Estado</th><th></th></tr></thead>
+            <tbody id="tabla-puestos"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="p-actividad" class="tarjeta" hidden>
+      <h2>Actividad reciente</h2>
+      <table>
+        <thead><tr><th>Fecha</th><th>Operador</th><th>Edificio</th><th>Acción</th><th>Detalle</th></tr></thead>
+        <tbody id="tabla-actividad"></tbody>
+      </table>
+    </div>
+  </section>
+  <p class="error" id="error-general" role="alert"></p>
+</main>
+</body>
+</html>
