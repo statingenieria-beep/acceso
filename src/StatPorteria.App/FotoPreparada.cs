@@ -32,27 +32,32 @@ internal static class FotoPreparada
         {
             if ((long)image.Width * image.Height > MaxPixels)
                 throw new ValidationException("La foto es demasiado grande. Usa una imagen de hasta 24 megapíxeles.");
-
             Orientar(image);
-            var scale = Math.Min(1.0, (double)MaxSide / Math.Max(image.Width, image.Height));
-            var w = Math.Max(1, (int)Math.Round(image.Width * scale));
-            var h = Math.Max(1, (int)Math.Round(image.Height * scale));
-
-            using var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
-            using (var g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.White);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(image, new Rectangle(0, 0, w, h));
-            }
-
-            var codec = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
-            using var quality = new EncoderParameters(1);
-            quality.Param[0] = new EncoderParameter(Encoder.Quality, 82L);
-            using var output = new MemoryStream();
-            bmp.Save(output, codec, quality);
-            return output.ToArray();
+            return AJpg(image);
         }
+    }
+
+    /// <summary>Reduce y codifica como JPG una imagen ya cargada (por ejemplo, un cuadro de la cámara).</summary>
+    public static byte[] AJpg(Image image)
+    {
+        var scale = Math.Min(1.0, (double)MaxSide / Math.Max(image.Width, image.Height));
+        var w = Math.Max(1, (int)Math.Round(image.Width * scale));
+        var h = Math.Max(1, (int)Math.Round(image.Height * scale));
+
+        using var bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(image, new Rectangle(0, 0, w, h));
+        }
+
+        var codec = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
+        using var quality = new EncoderParameters(1);
+        quality.Param[0] = new EncoderParameter(Encoder.Quality, 82L);
+        using var output = new MemoryStream();
+        bmp.Save(output, codec, quality);
+        return output.ToArray();
     }
 
     private static void Orientar(Image image)

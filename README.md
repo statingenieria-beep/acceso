@@ -18,7 +18,7 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 ## Tecnología
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).
-- Windows Forms para la interfaz.
+- Windows Forms para la interfaz. Requiere Windows 10 versión 2004 o posterior (la cámara usa Windows.Media.Capture).
 - SQLite para los datos (`%LOCALAPPDATA%\STAT Porteria\porteria.db`). Las fotos de visitantes se guardan
   reducidas en la carpeta `Fotos` junto a la base de datos.
 - ClosedXML para leer y escribir Excel.
