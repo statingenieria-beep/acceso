@@ -114,6 +114,35 @@ public sealed class BaseDeDatos
         CREATE INDEX ix_visits_entered ON visits(entered_at DESC);
         CREATE INDEX ix_visits_document ON visits(document);
         """,
+
+        // 3: correspondencia y avisos manuales
+        """
+        CREATE TABLE parcels (
+            id            INTEGER PRIMARY KEY,
+            place_id      INTEGER NOT NULL REFERENCES places(id),
+            contact_id    INTEGER NOT NULL REFERENCES contacts(id),
+            addressee     TEXT    NOT NULL,
+            sender        TEXT,
+            description   TEXT    NOT NULL,
+            guide         TEXT,
+            search_key    TEXT    NOT NULL,
+            is_test       INTEGER NOT NULL DEFAULT 0,
+            received_at   TEXT    NOT NULL,
+            delivered_at  TEXT,
+            delivered_to  TEXT
+        );
+        CREATE INDEX ix_parcels_pending ON parcels(delivered_at) WHERE delivered_at IS NULL;
+        CREATE INDEX ix_parcels_received ON parcels(received_at DESC);
+
+        CREATE TABLE parcel_notices (
+            id           INTEGER PRIMARY KEY,
+            parcel_id    INTEGER NOT NULL REFERENCES parcels(id) ON DELETE CASCADE,
+            contact_id   INTEGER NOT NULL REFERENCES contacts(id),
+            channel      TEXT    NOT NULL CHECK (channel IN ('WhatsApp', 'Correo')),
+            notified_at  TEXT    NOT NULL
+        );
+        CREATE INDEX ix_parcel_notices_parcel ON parcel_notices(parcel_id);
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;
