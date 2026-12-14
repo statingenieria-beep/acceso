@@ -41,7 +41,6 @@ public class VisitasServiceTests : IDisposable
     {
         var v = _v.RegistrarIngreso(Ingreso());
         Assert.True(v.Dentro);
-        Assert.Equal("1020304050", v.Documento);
         Assert.Equal("••••••4050", v.DocumentoEnmascarado);
         Assert.Equal("Ana Pérez", v.Autorizo);
         Assert.Equal("Apartamento Torre A - 0203", v.Destino);
@@ -89,7 +88,7 @@ public class VisitasServiceTests : IDisposable
     public void Sin_cedula_basta_el_nombre()
     {
         var v = _v.RegistrarIngreso(Ingreso(null) with { Apellidos = "" });
-        Assert.Null(v.Documento);
+        Assert.Equal("", v.DocumentoEnmascarado);
         Assert.Equal("Carlos", v.NombreCompleto);
     }
 
@@ -130,7 +129,9 @@ public class VisitasServiceTests : IDisposable
         var v = _v.RegistrarIngreso(Ingreso() with { FotoJpg = Jpg });
         Assert.NotNull(v.Foto);
         Assert.StartsWith("Fotos/", v.Foto);
-        Assert.Equal(Jpg, File.ReadAllBytes(_v.Fotos.Ruta(v.Foto!)));
+        Assert.EndsWith(".stf", v.Foto);
+        Assert.NotEqual(Jpg, File.ReadAllBytes(_v.Fotos.Ruta(v.Foto!))); // cifrada en disco
+        Assert.Equal(Jpg, _v.Fotos.Leer(v.Foto!));
     }
 
     [Fact]
@@ -171,6 +172,54 @@ public class VisitasServiceTests : IDisposable
         _v.EliminarPrueba(prueba.Id);
         Assert.Single(_v.Listar(new FiltroVisitas()));
         Assert.False(File.Exists(_v.Fotos.Ruta(prueba.Foto!)));
+    }
+
+    [Fact]
+    public void Cedula_no_queda_en_claro_en_la_base()
+    {
+        _v.RegistrarIngreso(Ingreso("1.020.304.050"));
+        var bytes = File.ReadAllBytes(_t.Db.Path);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var texto = System.Text.Encoding.ASCII.GetString(bytes) +
+                    (File.Exists(_t.Db.Path + "-wal") ? System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(_t.Db.Path + "-wal")) : "");
+        Assert.DoesNotContain("1020304050", texto);
+        Assert.Single(_v.Listar(new FiltroVisitas { Documento = "1020304050" }));
+    }
+
+    [Fact]
+    public void Con_otra_clave_la_cedula_no_coincide()
+    {
+        _v.RegistrarIngreso(Ingreso());
+        var otra = new VisitasService(_t.Reabrir(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        Assert.Empty(otra.Listar(new FiltroVisitas { Documento = "1020304050" }));
+    }
+
+    [Fact]
+    public void Datos_en_claro_de_versiones_anteriores_se_protegen_al_abrir()
+    {
+        var v = _v.RegistrarIngreso(Ingreso());
+        // Simula un registro y una foto guardados en claro por una versión anterior.
+        var fotos = Path.Combine(Path.GetDirectoryName(_t.Db.Path)!, "Fotos", "2026", "12");
+        Directory.CreateDirectory(fotos);
+        File.WriteAllBytes(Path.Combine(fotos, "vieja.jpg"), Jpg);
+        using (var c = _t.Db.Abrir())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = """
+                UPDATE visits SET document = '1020304050', doc_mask = NULL, doc_enc = NULL, photo = 'Fotos/2026/12/vieja.jpg';
+                UPDATE visitors SET document = '1020304050', doc_mask = NULL, doc_enc = NULL;
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        var vis = new VisitasService(_t.Reabrir());
+        var lista = vis.Listar(new FiltroVisitas { Documento = "1020304050" });
+        Assert.Equal(v.Id, Assert.Single(lista).Id);
+        Assert.Equal("••••••4050", lista[0].DocumentoEnmascarado);
+        Assert.EndsWith(".stf", lista[0].Foto);
+        Assert.Equal(Jpg, vis.Fotos.Leer(lista[0].Foto!));
+        Assert.False(File.Exists(Path.Combine(fotos, "vieja.jpg")));
+        Assert.Equal("Carlos", vis.ConsultarCedula("1020304050").Nombres);
     }
 
     [Fact]

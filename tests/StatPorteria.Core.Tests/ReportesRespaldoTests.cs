@@ -151,13 +151,15 @@ public class ReportesRespaldoTests : IDisposable
         File.Delete(_vis.Fotos.Ruta(v.Foto!));
 
         var clave = RandomNumberGenerator.GetBytes(32);
-        _resp.Restaurar(copia, "porteria2026", clave);
+        var claveDatos = _resp.Restaurar(copia, "porteria2026", clave);
+        Assert.Equal(_t.Clave, claveDatos); // la clave de datos viaja en la copia
 
-        var vis = new VisitasService(new Datos.BaseDeDatos(_t.Db.Path));
+        var vis = new VisitasService(_t.Reabrir(claveDatos));
         var lista = vis.Listar(new FiltroVisitas());
         Assert.Equal(v.Id, Assert.Single(lista).Id);
         Assert.True(lista[0].Dentro);
-        Assert.Equal(Jpg, File.ReadAllBytes(vis.Fotos.Ruta(v.Foto!)));
+        Assert.Equal(Jpg, vis.Fotos.Leer(v.Foto!));
+        Assert.Single(vis.Listar(new FiltroVisitas { Documento = "1020304050" }));
         Assert.Empty(_resp.ListarAutomaticas()); // la copia previa no cuenta como automática diaria
         Assert.Single(Directory.GetFiles(_resp.CarpetaAutomaticas, "antes-de-restaurar-*"));
     }

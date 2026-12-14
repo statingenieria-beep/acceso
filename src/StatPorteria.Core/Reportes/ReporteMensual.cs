@@ -43,7 +43,7 @@ public sealed class ReporteMensual
         using var c = db.Abrir();
         using (var cmd = Sql.Command(c, null,
             """
-            SELECT v.id, v.given_names, v.family_names, v.document, p.kind, p.label, ct.full_name, v.authorized_by,
+            SELECT v.id, v.given_names, v.family_names, v.doc_mask, p.kind, p.label, ct.full_name, v.authorized_by,
                    v.plate, v.entered_at, v.exited_at, v.is_test
             FROM visits v
             JOIN places p ON p.id = v.place_id
@@ -62,7 +62,7 @@ public sealed class ReporteMensual
                 [
                     rd.GetInt64(0),
                     (rd.GetString(1) + " " + rd.GetString(2)).Trim(),
-                    ReglasVisita.Enmascarar(rd.NullableString(3)),
+                    rd.NullableString(3) ?? "",
                     $"{(PlaceKind)rd.GetInt32(4)} {rd.GetString(5)}",
                     rd.NullableString(6),
                     rd.GetString(7),

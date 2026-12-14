@@ -22,7 +22,8 @@ public sealed record NuevoIngreso
 public sealed record Visita
 {
     public long Id { get; init; }
-    public string? Documento { get; init; }
+    /// <summary>Solo los últimos 4 dígitos; la cédula completa queda cifrada en la base de datos.</summary>
+    public string DocumentoEnmascarado { get; init; } = "";
     public string Nombres { get; init; } = "";
     public string Apellidos { get; init; } = "";
     public long PlaceId { get; init; }
@@ -39,7 +40,6 @@ public sealed record Visita
 
     public string NombreCompleto => string.IsNullOrEmpty(Apellidos) ? Nombres : $"{Nombres} {Apellidos}";
     public bool Dentro => Salida is null;
-    public string DocumentoEnmascarado => ReglasVisita.Enmascarar(Documento);
 }
 
 /// <summary>Resultado de consultar una cédula antes de registrar el ingreso.</summary>

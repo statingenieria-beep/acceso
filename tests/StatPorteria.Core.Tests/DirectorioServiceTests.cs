@@ -103,7 +103,7 @@ public class DirectorioServiceTests : IDisposable
     {
         var p = Apto();
         Ana(p.Id);
-        var otra = new DirectorioService(new Datos.BaseDeDatos(_t.Db.Path));
+        var otra = new DirectorioService(_t.Reabrir());
         Assert.Single(otra.ListarContactos());
     }
 }

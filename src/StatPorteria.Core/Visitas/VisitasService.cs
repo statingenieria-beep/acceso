@@ -13,7 +13,7 @@ public sealed class VisitasService
     public VisitasService(BaseDeDatos db)
     {
         _db = db;
-        Fotos = new FotoStore(Path.GetDirectoryName(db.Path)!);
+        Fotos = new FotoStore(Path.GetDirectoryName(db.Path)!, db.Cifrador);
     }
 
     public FotoStore Fotos { get; }
@@ -23,12 +23,13 @@ public sealed class VisitasService
     {
         var doc = ReglasVisita.Documento(documento)
             ?? throw new ValidationException("Escribe o escanea el número de cédula.");
+        var huella = _db.Cifrador.Huella(doc);
         using var c = _db.Abrir();
-        using var cmd = Sql.Command(c, null, "SELECT given_names, family_names FROM visitors WHERE document = $d", ("$d", doc));
+        using var cmd = Sql.Command(c, null, "SELECT given_names, family_names FROM visitors WHERE document = $d", ("$d", huella));
         using var r = cmd.ExecuteReader();
         string? nombres = null, apellidos = null;
         if (r.Read()) { nombres = r.GetString(0); apellidos = r.GetString(1); }
-        var activo = Leer(c, null, "v.document = $d AND v.exited_at IS NULL", 1, ("$d", doc)).FirstOrDefault();
+        var activo = Leer(c, null, "v.document = $d AND v.exited_at IS NULL", 1, ("$d", huella)).FirstOrDefault();
         return new ConsultaCedula(doc, nombres, apellidos, activo);
     }
 
@@ -69,12 +70,16 @@ public sealed class VisitasService
         }
 
         long? visitorId = null;
+        string? huella = null, mascara = null, cifrado = null;
         if (doc is not null)
         {
-            if (Sql.Scalar(c, tx, "SELECT id FROM visits WHERE document = $d AND exited_at IS NULL", ("$d", doc)) is not null)
+            huella = _db.Cifrador.Huella(doc);
+            mascara = ReglasVisita.Enmascarar(doc);
+            cifrado = _db.Cifrador.CifrarTexto(doc);
+            if (Sql.Scalar(c, tx, "SELECT id FROM visits WHERE document = $d AND exited_at IS NULL", ("$d", huella)) is not null)
                 throw new ValidationException("Esta cédula ya tiene un ingreso activo. Registra su salida antes de abrir otro ingreso.");
 
-            using (var cmd = Sql.Command(c, tx, "SELECT id, given_names, family_names FROM visitors WHERE document = $d", ("$d", doc)))
+            using (var cmd = Sql.Command(c, tx, "SELECT id, given_names, family_names FROM visitors WHERE document = $d", ("$d", huella)))
             using (var r = cmd.ExecuteReader())
             {
                 if (r.Read())
@@ -87,9 +92,9 @@ public sealed class VisitasService
 
             visitorId ??= (long)Sql.Scalar(c, tx,
                 """
-                INSERT INTO visitors(document, given_names, family_names, created_at, updated_at)
-                VALUES ($d, $g, $f, $now, $now) RETURNING id
-                """, ("$d", doc), ("$g", nombres), ("$f", apellidos), ("$now", ahora.ToString("O")))!;
+                INSERT INTO visitors(document, doc_mask, doc_enc, given_names, family_names, created_at, updated_at)
+                VALUES ($d, $m, $e, $g, $f, $now, $now) RETURNING id
+                """, ("$d", huella), ("$m", mascara), ("$e", cifrado), ("$g", nombres), ("$f", apellidos), ("$now", ahora.ToString("O")))!;
         }
 
         string? foto = null;
@@ -99,11 +104,11 @@ public sealed class VisitasService
 
             var id = (long)Sql.Scalar(c, tx,
                 """
-                INSERT INTO visits(visitor_id, document, given_names, family_names, name_key, place_id, contact_id,
-                                   authorized_by, host_authorized, plate, photo, is_test, entered_at)
-                VALUES ($v, $d, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at) RETURNING id
+                INSERT INTO visits(visitor_id, document, doc_mask, doc_enc, given_names, family_names, name_key, place_id,
+                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at)
+                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at) RETURNING id
                 """,
-                ("$v", visitorId), ("$d", doc), ("$g", nombres), ("$f", apellidos),
+                ("$v", visitorId), ("$d", huella), ("$m", mascara), ("$e", cifrado), ("$g", nombres), ("$f", apellidos),
                 ("$k", TextKeys.Key(nombres + " " + apellidos)), ("$p", place.Id), ("$c", contact?.Id),
                 ("$a", autorizo), ("$ha", n.AutorizoVisitado), ("$pl", placa), ("$ph", foto), ("$t", n.EsPrueba),
                 ("$at", ahora.ToString("O")))!;
@@ -143,7 +148,7 @@ public sealed class VisitasService
         if (doc is not null)
         {
             where.Add("v.document = $doc");
-            args.Add(("$doc", doc));
+            args.Add(("$doc", _db.Cifrador.Huella(doc)));
         }
 
         var words = TextKeys.Key(filtro.Texto).Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -177,7 +182,7 @@ public sealed class VisitasService
         params (string, object?)[] args)
     {
         var sql = """
-            SELECT v.id, v.document, v.given_names, v.family_names, v.place_id, p.kind, p.label, v.contact_id,
+            SELECT v.id, v.doc_mask, v.given_names, v.family_names, v.place_id, p.kind, p.label, v.contact_id,
                    ct.full_name, v.authorized_by, v.host_authorized, v.plate, v.photo, v.is_test, v.entered_at, v.exited_at
             FROM visits v
             JOIN places p ON p.id = v.place_id
@@ -191,7 +196,7 @@ public sealed class VisitasService
             list.Add(new Visita
             {
                 Id = r.GetInt64(0),
-                Documento = r.NullableString(1),
+                DocumentoEnmascarado = r.NullableString(1) ?? "",
                 Nombres = r.GetString(2),
                 Apellidos = r.GetString(3),
                 PlaceId = r.GetInt64(4),

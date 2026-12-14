@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using StatPorteria.Core.Common;
 
 namespace StatPorteria.Core.Datos;
 
@@ -12,9 +13,10 @@ public sealed class BaseDeDatos
 
     private readonly string _connectionString;
 
-    public BaseDeDatos(string path)
+    public BaseDeDatos(string path, byte[] claveDatos)
     {
         Path = System.IO.Path.GetFullPath(path);
+        Cifrador = new Cifrador(claveDatos);
         var dir = System.IO.Path.GetDirectoryName(Path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
@@ -27,9 +29,13 @@ public sealed class BaseDeDatos
         }.ToString();
 
         Migrar();
+        ProtegerDatosPendientes();
     }
 
     public string Path { get; }
+
+    /// <summary>Cifra cédulas y fotos con la clave de esta instalación.</summary>
+    public Cifrador Cifrador { get; }
 
     /// <summary>Carpeta de datos por defecto: %LOCALAPPDATA%\STAT Porteria.</summary>
     public static string RutaPorDefecto() =>
@@ -143,6 +149,14 @@ public sealed class BaseDeDatos
         );
         CREATE INDEX ix_parcel_notices_parcel ON parcel_notices(parcel_id);
         """,
+
+        // 4: cédulas protegidas. La columna document pasa a guardar la huella (HMAC), no el número.
+        """
+        ALTER TABLE visitors ADD COLUMN doc_mask TEXT;
+        ALTER TABLE visitors ADD COLUMN doc_enc TEXT;
+        ALTER TABLE visits ADD COLUMN doc_mask TEXT;
+        ALTER TABLE visits ADD COLUMN doc_enc TEXT;
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;
@@ -166,6 +180,52 @@ public sealed class BaseDeDatos
             cmd.CommandText = Migraciones[i] + $"\nPRAGMA user_version = {i + 1};";
             cmd.ExecuteNonQuery();
             tx.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Convierte datos guardados en claro por versiones anteriores: cédulas a huella + cifrado,
+    /// y fotos .jpg a archivos cifrados .stf. Es idempotente.
+    /// </summary>
+    private void ProtegerDatosPendientes()
+    {
+        using var c = Abrir();
+        using var tx = c.BeginTransaction();
+        foreach (var tabla in new[] { "visitors", "visits" })
+        {
+            var pendientes = new List<(long Id, string Doc)>();
+            using (var cmd = Sql.Command(c, tx, $"SELECT id, document FROM {tabla} WHERE document IS NOT NULL AND doc_mask IS NULL"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) pendientes.Add((r.GetInt64(0), r.GetString(1)));
+
+            foreach (var (id, doc) in pendientes)
+            {
+                Sql.Exec(c, tx, $"UPDATE {tabla} SET document = $h, doc_mask = $m, doc_enc = $e WHERE id = $id",
+                    ("$h", Cifrador.Huella(doc)), ("$m", Visitas.ReglasVisita.Enmascarar(doc)),
+                    ("$e", Cifrador.CifrarTexto(doc)), ("$id", id));
+            }
+        }
+
+        var carpeta = System.IO.Path.GetDirectoryName(Path)!;
+        var fotos = new List<(long Id, string Rel)>();
+        using (var cmd = Sql.Command(c, tx, "SELECT id, photo FROM visits WHERE photo LIKE '%.jpg'"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) fotos.Add((r.GetInt64(0), r.GetString(1)));
+
+        var borrar = new List<string>();
+        foreach (var (id, rel) in fotos)
+        {
+            var origen = System.IO.Path.Combine(carpeta, rel);
+            if (!File.Exists(origen)) continue;
+            var nuevo = System.IO.Path.ChangeExtension(rel, Visitas.FotoStore.ExtensionCifrada);
+            File.WriteAllBytes(System.IO.Path.Combine(carpeta, nuevo), Cifrador.Cifrar(File.ReadAllBytes(origen)));
+            Sql.Exec(c, tx, "UPDATE visits SET photo = $p WHERE id = $id", ("$p", nuevo.Replace('\\', '/')), ("$id", id));
+            borrar.Add(origen);
+        }
+        tx.Commit();
+        foreach (var f in borrar)
+        {
+            try { File.Delete(f); } catch (IOException) { }
         }
     }
 

@@ -3,12 +3,13 @@ using StatPorteria.Core.Common;
 namespace StatPorteria.Core.Visitas;
 
 /// <summary>
-/// Guarda las fotos de visitantes como archivos JPG en una carpeta junto a la base de datos,
+/// Guarda las fotos de visitantes cifradas (AES-256-GCM) en una carpeta junto a la base de datos,
 /// para que la base de datos se mantenga liviana y rápida.
 /// </summary>
-public sealed class FotoStore(string carpetaBase)
+public sealed class FotoStore(string carpetaBase, Cifrador cifrador)
 {
     public const int MaxBytes = 3 * 1024 * 1024;
+    public const string ExtensionCifrada = ".stf";
 
     private readonly string _base = Path.GetFullPath(carpetaBase);
 
@@ -20,11 +21,18 @@ public sealed class FotoStore(string carpetaBase)
             throw new ValidationException("La foto es demasiado grande después de reducirla.");
 
         var relative = Path.Combine("Fotos", fechaUtc.ToString("yyyy"), fechaUtc.ToString("MM"),
-            Guid.NewGuid().ToString("N") + ".jpg");
+            Guid.NewGuid().ToString("N") + ExtensionCifrada);
         var full = Ruta(relative);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllBytes(full, jpg);
+        File.WriteAllBytes(full, cifrador.Cifrar(jpg));
         return relative.Replace('\\', '/');
+    }
+
+    /// <summary>Devuelve el JPG de una foto guardada (descifrado en memoria, nunca en disco).</summary>
+    public byte[] Leer(string relative)
+    {
+        var bytes = File.ReadAllBytes(Ruta(relative));
+        return relative.EndsWith(ExtensionCifrada, StringComparison.OrdinalIgnoreCase) ? cifrador.Descifrar(bytes) : bytes;
     }
 
     /// <summary>Ruta completa de una foto guardada; rechaza rutas fuera de la carpeta de datos.</summary>
