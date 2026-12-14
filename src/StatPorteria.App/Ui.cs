@@ -8,24 +8,116 @@ internal static class Ui
     public static readonly Color Navy = Color.FromArgb(0x16, 0x3C, 0x65);
     public static readonly Color Blue = Color.FromArgb(0x17, 0x67, 0xA0);
     public static readonly Color Pale = Color.FromArgb(0xF4, 0xF7, 0xFA);
-    public static readonly Font Base = new("Segoe UI", 10f);
-    public static readonly Font Title = new("Segoe UI Semibold", 16f);
-    public static readonly Font Bold = new("Segoe UI Semibold", 10f);
+    public static readonly Color Fondo = Color.FromArgb(0xF3, 0xF6, 0xF9);
+    public static readonly Color Borde = Color.FromArgb(0xD5, 0xDE, 0xE7);
+    public static readonly Color Linea = Color.FromArgb(0xED, 0xF1, 0xF5);
+    public static readonly Color Texto = Color.FromArgb(0x14, 0x20, 0x2B);
+    public static readonly Color Gris = Color.FromArgb(0x52, 0x60, 0x6D);
+    public static readonly Color Verde = Color.FromArgb(0x1E, 0x7A, 0x45);
+    public static readonly Color Ambar = Color.FromArgb(0xB4, 0x53, 0x09);
+    public static readonly Color Seleccion = Color.FromArgb(0xDC, 0xE7, 0xF2);
+    public static readonly Color MenuTexto = Color.FromArgb(0xC8, 0xD6, 0xE5);
 
-    public static Button Button(string text, EventHandler onClick, bool primary = false)
+    public static readonly Font Base = new("Segoe UI", 10.5f);
+    public static readonly Font Title = new("Segoe UI Semibold", 16f);
+    public static readonly Font Bold = new("Segoe UI Semibold", 10.5f);
+    public static readonly Font H1 = new("Segoe UI Semibold", 19f);
+    public static readonly Font H2 = new("Segoe UI Semibold", 12.5f);
+    public static readonly Font Grande = new("Segoe UI", 13f);
+    public static readonly Font Numero = new("Segoe UI Semibold", 24f);
+    public static readonly Font Pequena = new("Segoe UI", 9.5f);
+
+    public enum Estilo { Secundario, Primario, Exito, Oscuro }
+
+    public static Button Button(string text, EventHandler onClick, bool primary = false) =>
+        Boton(text, onClick, primary ? Estilo.Primario : Estilo.Secundario);
+
+    /// <summary>Botón plano y grande (mínimo 40 px de alto) con el estilo de la interfaz.</summary>
+    public static Button Boton(string text, EventHandler onClick, Estilo estilo = Estilo.Secundario, int alto = 40)
     {
         var b = new Button
         {
             Text = text,
             AutoSize = true,
-            Padding = new Padding(8, 3, 8, 3),
+            AutoSizeMode = AutoSizeMode.GrowOnly,
+            MinimumSize = new Size(0, alto),
+            Padding = new Padding(12, 0, 12, 0),
             Margin = new Padding(0, 0, 8, 0),
-            FlatStyle = FlatStyle.System,
+            FlatStyle = FlatStyle.Flat,
+            Cursor = Cursors.Hand,
+            Font = estilo == Estilo.Secundario ? Base : Bold,
+            UseVisualStyleBackColor = false,
         };
-        if (primary) b.Font = Bold;
+        (b.BackColor, b.ForeColor, var borde) = estilo switch
+        {
+            Estilo.Primario => (Blue, Color.White, Blue),
+            Estilo.Exito => (Verde, Color.White, Verde),
+            Estilo.Oscuro => (Navy, Color.White, Navy),
+            _ => (Color.White, Navy, Borde),
+        };
+        b.FlatAppearance.BorderColor = borde;
+        b.FlatAppearance.BorderSize = estilo == Estilo.Secundario ? 2 : 0;
+        b.FlatAppearance.MouseOverBackColor = estilo == Estilo.Secundario ? Pale : ControlPaint.Dark(b.BackColor, 0.05f);
         b.Click += onClick;
         return b;
     }
+
+    /// <summary>Tarjeta blanca con borde suave, sobre el fondo gris claro.</summary>
+    public static Panel Tarjeta(Padding? padding = null)
+    {
+        var p = new Panel { BackColor = Color.White, Padding = padding ?? new Padding(16) };
+        p.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Linea);
+            e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+        };
+        p.Resize += (_, _) => p.Invalidate();
+        return p;
+    }
+
+    /// <summary>Tarjeta de ancho fijo que crece hacia abajo según su contenido (apilado vertical).</summary>
+    public static Panel Seccion(int ancho, params Control[] hijos)
+    {
+        var t = Tarjeta(new Padding(16, 14, 16, 16));
+        t.AutoSize = true;
+        t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        t.MinimumSize = new Size(ancho, 0);
+        t.Margin = new Padding(0, 0, 0, 12);
+        var f = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Location = new Point(16, 14), Margin = Padding.Empty,
+        };
+        f.Controls.AddRange(hijos);
+        t.Controls.Add(f);
+        return t;
+    }
+
+    /// <summary>Título de sección con número de paso en un círculo azul.</summary>
+    public static Control Paso(int numero, string titulo)
+    {
+        var f = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 8), BackColor = Color.Transparent };
+        var circulo = new Label
+        {
+            Text = numero.ToString(), Size = new Size(28, 28), TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = Color.White, Font = Bold, Margin = new Padding(0, 0, 8, 0),
+        };
+        circulo.Paint += (_, e) =>
+        {
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.Clear(circulo.Parent?.BackColor ?? Color.White);
+            using var br = new SolidBrush(Blue);
+            e.Graphics.FillEllipse(br, 0, 0, 27, 27);
+            TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, new Rectangle(0, 0, 28, 28), Color.White,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        };
+        f.Controls.Add(circulo);
+        f.Controls.Add(new Label { Text = titulo, Font = H2, ForeColor = Navy, AutoSize = true, Margin = new Padding(0, 3, 0, 0) });
+        return f;
+    }
+
+    public static Label Etiqueta(string text, int top = 8) =>
+        new() { Text = text, AutoSize = true, ForeColor = Gris, Margin = new Padding(0, top, 0, 3) };
 
     public static DataGridView Grid()
     {
@@ -44,11 +136,22 @@ internal static class Ui
             BorderStyle = BorderStyle.None,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             EnableHeadersVisualStyles = false,
+            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+            ColumnHeadersHeight = 38,
+            GridColor = Linea,
         };
-        g.ColumnHeadersDefaultCellStyle.BackColor = Navy;
-        g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        g.RowTemplate.Height = 38;
+        g.ColumnHeadersDefaultCellStyle.BackColor = Fondo;
+        g.ColumnHeadersDefaultCellStyle.ForeColor = Gris;
         g.ColumnHeadersDefaultCellStyle.Font = Bold;
-        g.AlternatingRowsDefaultCellStyle.BackColor = Pale;
+        g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Fondo;
+        g.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
+        g.DefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
+        g.DefaultCellStyle.ForeColor = Texto;
+        g.DefaultCellStyle.SelectionBackColor = Seleccion;
+        g.DefaultCellStyle.SelectionForeColor = Texto;
         // Doble búfer: evita parpadeo al desplazar listas largas.
         typeof(DataGridView).GetProperty("DoubleBuffered",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!

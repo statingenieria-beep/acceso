@@ -141,6 +141,15 @@ public sealed class VisitasService
         return Convert.ToInt32(Sql.Scalar(c, null, "SELECT COUNT(*) FROM visits WHERE exited_at IS NULL"));
     }
 
+    /// <summary>Ingresos registrados desde la fecha indicada (por ejemplo, hoy a medianoche). Sin pruebas.</summary>
+    public int ContarIngresosDesde(DateTime desde)
+    {
+        using var c = _db.Abrir();
+        return Convert.ToInt32(Sql.Scalar(c, null,
+            "SELECT COUNT(*) FROM visits WHERE entered_at >= $d AND is_test = 0",
+            ("$d", desde.ToUniversalTime().ToString("O"))));
+    }
+
     public IReadOnlyList<Visita> Listar(FiltroVisitas filtro)
     {
         var where = new List<string>();

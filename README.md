@@ -58,6 +58,16 @@ Tipo de lugar · Apartamento u oficina · Tipo de persona · Nombre completo · 
 
 La importación muestra una vista previa, aplica todo o nada y nunca borra registros.
 
+## Interfaz
+
+- Menú lateral con Inicio, Visitantes y Correspondencia (y, para el administrador, Directorio, Reportes y copias,
+  y Usuarios). Atajos: F1 Inicio, F2 Visitantes, F3 Correspondencia.
+- **Inicio**: un campo para escanear la cédula (Enter abre el ingreso con los datos del visitante si ya es conocido),
+  botones de Registrar ingreso y Recibir paquete, contadores del día y las listas de visitantes dentro (con su
+  botón de Salida) y paquetes por entregar (Avisar y Entregar).
+- Formularios por pasos: ingreso (quién es, a dónde va, quién autoriza; foto y placa opcionales) y recepción
+  (para quién es, qué llegó).
+
 ## Usuarios y roles
 
 - El primer uso pide crear la cuenta del **administrador**. Después, cada persona entra con su usuario y contraseña.

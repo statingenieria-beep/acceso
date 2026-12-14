@@ -24,12 +24,12 @@ internal sealed class CorrespondenciaPage : UserControl
     private readonly TextBox _remitente = new() { Width = 360, MaxLength = CorrespondenciaService.MaxRemitente, PlaceholderText = "Ej. Servientrega, Amazon, banco" };
     private readonly TextBox _descripcion = new() { Width = 360, MaxLength = CorrespondenciaService.MaxDescripcion, PlaceholderText = "Ej. sobre, caja pequeña" };
     private readonly TextBox _guia = new() { Width = 360, MaxLength = CorrespondenciaService.MaxGuia };
-    private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Color.DimGray };
-    private readonly Label _info = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Color.SeaGreen };
+    private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Ui.Gris };
+    private readonly Label _info = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Ui.Verde };
 
     private readonly TextBox _buscar = new() { Width = 260, PlaceholderText = "Destino, destinatario, remitente o guía" };
     private readonly CheckBox _soloPendientes = new() { Text = "Solo por entregar", AutoSize = true, Checked = true, Margin = new Padding(12, 6, 0, 0) };
-    private readonly Label _conteo = new() { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(12, 6, 0, 0) };
+    private readonly Label _conteo = new() { AutoSize = true, ForeColor = Ui.Gris, Margin = new Padding(12, 6, 0, 0) };
     private readonly DataGridView _grid = Ui.Grid();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 250 };
 
@@ -42,10 +42,10 @@ internal sealed class CorrespondenciaPage : UserControl
         _usuario = usuario;
         _service = new CorrespondenciaService(db, usuario);
         _directorio = new DirectorioService(db, usuario);
-        BackColor = Color.White;
-        Padding = new Padding(12);
+        BackColor = Ui.Fondo;
+        Padding = new Padding(24, 20, 24, 20);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, BackColor = Ui.Fondo, SplitterWidth = 12 };
         split.Panel1.Controls.Add(Formulario());
         split.Panel2.Controls.Add(Lista());
         Controls.Add(split);
@@ -58,12 +58,12 @@ internal sealed class CorrespondenciaPage : UserControl
         _grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex >= 0 && _grid.Rows[e.RowIndex].DataBoundItem is Fila { Envio.EsPrueba: true })
-                e.CellStyle!.ForeColor = Color.DarkGoldenrod;
+                e.CellStyle!.ForeColor = Ui.Ambar;
         };
 
         Load += (_, _) =>
         {
-            split.SplitterDistance = Math.Min(420, Math.Max(split.Width / 3, 380));
+            split.SplitterDistance = AnchoTarjeta + 32;
             Refrescar();
         };
     }
@@ -73,33 +73,47 @@ internal sealed class CorrespondenciaPage : UserControl
         var p = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-            Padding = new Padding(4, 0, 12, 12),
+            Padding = new Padding(0, 0, 12, 12), BackColor = Ui.Fondo,
         };
-        p.Controls.Add(new Label { Text = "NUEVA RECEPCIÓN", Font = Ui.Bold, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 4) });
-        p.Controls.Add(Etiqueta("Destino *"));
-        p.Controls.Add(_destino);
-        p.Controls.Add(Etiqueta("Destinatario *"));
-        p.Controls.Add(_destinatario);
-        p.Controls.Add(Etiqueta("Remitente / transportadora"));
-        p.Controls.Add(_remitente);
-        p.Controls.Add(Etiqueta("Descripción *"));
-        p.Controls.Add(_descripcion);
-        p.Controls.Add(Etiqueta("N.° de guía"));
-        p.Controls.Add(_guia);
+        p.Controls.Add(new Label { Text = "Recibir paquete", Font = Ui.H1, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
+        p.Controls.Add(new Label
+        {
+            Text = "Registra lo que llegó y para quién. Después avisas y entregas.", AutoSize = true, ForeColor = Ui.Gris,
+            Margin = new Padding(0, 0, 0, 12),
+        });
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Paso(1, "¿Para quién es?"),
+            Ui.Etiqueta("Apartamento u oficina * (escribe para buscar)", 0), _destino,
+            Ui.Etiqueta("Destinatario *"), _destinatario));
         _prueba.Margin = new Padding(0, 10, 0, 0);
-        p.Controls.Add(_prueba);
-        var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 14, 0, 0) };
-        acciones.Controls.Add(Ui.Button("Guardar recepción (Ctrl+Enter)", (_, _) => Guardar(), primary: true));
-        acciones.Controls.Add(Ui.Button("Limpiar", (_, _) => Limpiar()));
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Paso(2, "¿Qué llegó?"),
+            Ui.Etiqueta("Descripción *", 0), _descripcion,
+            Ui.Etiqueta("Remitente o transportadora"), _remitente,
+            Ui.Etiqueta("N.° de guía"), _guia, _prueba));
+        var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0), BackColor = Ui.Fondo };
+        acciones.Controls.Add(Ui.Boton("Guardar recepción", (_, _) => Guardar(), Ui.Estilo.Exito, 48));
+        acciones.Controls.Add(Ui.Boton("Limpiar", (_, _) => Limpiar(), Ui.Estilo.Secundario, 48));
         p.Controls.Add(acciones);
+        p.Controls.Add(new Label { Text = "Atajo: Ctrl + Enter guarda la recepción", AutoSize = true, ForeColor = Ui.Gris, Font = Ui.Pequena, Margin = new Padding(0, 6, 0, 0) });
         _info.Margin = new Padding(0, 10, 0, 0);
         p.Controls.Add(_info);
         return p;
     }
 
+    private const int AnchoTarjeta = 400;
+
+    /// <summary>Deja el formulario listo para una recepción nueva (desde Inicio).</summary>
+    public void NuevaRecepcion()
+    {
+        Limpiar();
+        _destino.Focus();
+    }
+
     private Control Lista()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
+        var panel = Ui.Tarjeta(new Padding(16, 14, 16, 14));
+        panel.Dock = DockStyle.Fill;
         Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 110);
         Ui.AddColumn(_grid, nameof(Fila.Destinatario), "Destinatario", 110);
         Ui.AddColumn(_grid, nameof(Fila.Remitente), "Remitente", 90);
@@ -111,13 +125,14 @@ internal sealed class CorrespondenciaPage : UserControl
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 60);
         Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 
-        var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
+        var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
         filtros.Controls.Add(_buscar);
         filtros.Controls.Add(_soloPendientes);
         filtros.Controls.Add(_conteo);
 
-        var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
+        var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
+        acciones.Controls.Add(new Label { Text = "Correspondencia", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
         acciones.Controls.Add(Ui.Button("Registrar entrega", (_, _) => Entregar(), primary: true));
         acciones.Controls.Add(Ui.Button("Preparar aviso", (_, _) => Avisar()));
         if (_usuario.EsAdministrador)
@@ -129,7 +144,6 @@ internal sealed class CorrespondenciaPage : UserControl
         return panel;
     }
 
-    private static Label Etiqueta(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
 
     public void Refrescar()
     {

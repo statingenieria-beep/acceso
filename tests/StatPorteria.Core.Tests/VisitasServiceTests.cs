@@ -53,6 +53,15 @@ public class VisitasServiceTests : IDisposable
     }
 
     [Fact]
+    public void Cuenta_ingresos_del_dia_sin_pruebas()
+    {
+        _v.RegistrarIngreso(Ingreso());
+        _v.RegistrarIngreso(Ingreso(null) with { EsPrueba = true });
+        Assert.Equal(1, _v.ContarIngresosDesde(DateTime.Today));
+        Assert.Equal(0, _v.ContarIngresosDesde(DateTime.Today.AddDays(1)));
+    }
+
+    [Fact]
     public void Cedula_no_puede_tener_dos_ingresos_activos()
     {
         var v = _v.RegistrarIngreso(Ingreso());
