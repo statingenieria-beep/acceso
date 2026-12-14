@@ -10,7 +10,7 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 | Etapa | Contenido | Estado |
 | --- | --- | --- |
 | 1 | Proyecto base, base de datos, directorio de destinos y contactos, importación desde Excel | Hecha |
-| 2 | Visitantes: ingreso, salida, búsqueda, fotos, autorización por WhatsApp | Pendiente |
+| 2 | Visitantes: ingreso, salida, búsqueda, fotos, autorización por WhatsApp | Hecha |
 | 3 | Correspondencia: recepción, avisos manuales, entrega | Pendiente |
 | 4 | Reporte mensual en Excel, copia automática y restaurar | Pendiente |
 | 5 | Usuarios de portería, aviso de datos personales, licencia e instalador | Pendiente |
@@ -19,7 +19,8 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).
 - Windows Forms para la interfaz.
-- SQLite para los datos (`%LOCALAPPDATA%\STAT Porteria\porteria.db`).
+- SQLite para los datos (`%LOCALAPPDATA%\STAT Porteria\porteria.db`). Las fotos de visitantes se guardan
+  reducidas en la carpeta `Fotos` junto a la base de datos.
 - ClosedXML para leer y escribir Excel.
 
 ## Estructura
