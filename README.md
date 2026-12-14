@@ -57,6 +57,15 @@ Tipo de lugar · Apartamento u oficina · Tipo de persona · Nombre completo · 
 
 La importación muestra una vista previa, aplica todo o nada y nunca borra registros.
 
+## Protección de datos
+
+- **Cédulas:** la base de datos guarda una huella (HMAC-SHA256) para buscar, los últimos 4 dígitos para mostrar
+  y el número cifrado con AES-256-GCM. El número completo nunca queda en claro.
+- **Fotos:** se guardan cifradas (`.stf`, AES-256-GCM) y solo se descifran en memoria para verlas.
+- La clave de datos se guarda en `clave.datos`, protegida por Windows (DPAPI) para el usuario actual, y viaja
+  dentro de las copias de seguridad (que van cifradas) para poder restaurar en otro PC.
+- Los datos guardados en claro por versiones anteriores se convierten solos al abrir la app.
+
 ## Copias de seguridad
 
 - **Automáticas:** al abrir la app se crea una copia del día en `%LOCALAPPDATA%\STAT Porteria\Copias`

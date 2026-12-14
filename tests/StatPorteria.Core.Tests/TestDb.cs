@@ -9,10 +9,14 @@ public sealed class TestDb : IDisposable
     public TestDb()
     {
         Directory.CreateDirectory(_dir);
-        Db = new BaseDeDatos(Path.Combine(_dir, "porteria.db"));
+        Db = new BaseDeDatos(Path.Combine(_dir, "porteria.db"), Clave);
     }
 
+    public byte[] Clave { get; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
     public BaseDeDatos Db { get; }
+
+    public BaseDeDatos Reabrir(byte[]? clave = null) => new(Db.Path, clave ?? Clave);
 
     public string File(string name) => Path.Combine(_dir, name);
 

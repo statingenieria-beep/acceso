@@ -394,16 +394,17 @@ internal sealed class VisitantesPage : UserControl
     {
         if (Seleccionada() is not { } v) return;
         if (v.Foto is null) { Aviso("Esta visita no tiene foto."); return; }
-        string? path = null;
-        if (!Ui.Try(this, () => path = _visitas.Fotos.Ruta(v.Foto)) || path is null) return;
-        if (!File.Exists(path)) { Aviso("No se encontró el archivo de la foto."); return; }
+        byte[]? jpg = null;
+        if (!Ui.Try(this, () => jpg = _visitas.Fotos.Leer(v.Foto)) || jpg is null) return;
+        using var ms = new MemoryStream(jpg);
+        using var temporal = Image.FromStream(ms);
+        using var img = new Bitmap(temporal);
 
         using var form = new Form
         {
             Text = "Foto de " + v.NombreCompleto, Size = new Size(720, 600), StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false, Font = Ui.Base,
         };
-        using var img = Image.FromFile(path);
         form.Controls.Add(new PictureBox { Dock = DockStyle.Fill, Image = img, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black });
         form.ShowDialog(this);
     }

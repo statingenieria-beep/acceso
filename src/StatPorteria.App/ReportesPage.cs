@@ -185,7 +185,10 @@ internal sealed class ReportesPage : UserControl
         Cursor = Cursors.WaitCursor;
         try
         {
-            if (!Ui.Try(this, () => _respaldos.Restaurar(ruta, contrasena, clave))) return;
+            byte[]? claveDatos = null;
+            if (!Ui.Try(this, () => claveDatos = _respaldos.Restaurar(ruta, contrasena, clave))) return;
+            if (claveDatos is not null)
+                ClaveLocal.GuardarDatos(Path.GetDirectoryName(_db.Path)!, claveDatos);
         }
         finally { Cursor = Cursors.Default; }
 

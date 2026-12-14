@@ -19,6 +19,7 @@ public sealed class Respaldos(BaseDeDatos db)
     public const string Extension = ".statbk";
     public const int MinContrasena = 8;
     public const int CopiasAutomaticasConservadas = 14;
+    private const string ArchivoClave = "clave.datos";
 
     private string Carpeta => Path.GetDirectoryName(db.Path)!;
     public string CarpetaAutomaticas => Path.Combine(Carpeta, "Copias");
@@ -75,9 +76,10 @@ public sealed class Respaldos(BaseDeDatos db)
 
     /// <summary>
     /// Reemplaza los datos actuales por los de la copia. Antes guarda una copia automática del estado actual
-    /// (si hay clave local) para poder deshacer. Cierra la aplicación después de llamar esto.
+    /// (si hay clave local) para poder deshacer. Devuelve la clave de datos de la copia (null si es de una
+    /// versión sin cifrado): quien llama debe guardarla protegida y reiniciar la aplicación.
     /// </summary>
-    public void Restaurar(string origen, string? contrasena, byte[]? claveLocal)
+    public byte[]? Restaurar(string origen, string? contrasena, byte[]? claveLocal)
     {
         var dir = Desempacar(origen, contrasena, claveLocal);
         try
@@ -102,6 +104,9 @@ public sealed class Respaldos(BaseDeDatos db)
             var fotosCopia = Path.Combine(dir, "Fotos");
             if (Directory.Exists(fotosCopia)) Directory.Move(fotosCopia, fotos);
             if (Directory.Exists(fotosAnteriores)) BorrarCarpeta(fotosAnteriores);
+
+            var clave = Path.Combine(dir, ArchivoClave);
+            return File.Exists(clave) ? File.ReadAllBytes(clave) : null;
         }
         finally { BorrarCarpeta(dir); }
     }
@@ -128,10 +133,13 @@ public sealed class Respaldos(BaseDeDatos db)
             using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
             {
                 archive.CreateEntryFromFile(copiaDb, BaseDeDatos.NombreArchivo, CompressionLevel.Optimal);
+                // La clave de datos viaja dentro de la copia (que va cifrada) para poder restaurar en otro PC.
+                using (var s = archive.CreateEntry(ArchivoClave, CompressionLevel.NoCompression).Open())
+                    s.Write(db.Cifrador.Clave);
                 var fotos = Path.Combine(Carpeta, "Fotos");
                 if (Directory.Exists(fotos))
                 {
-                    foreach (var f in Directory.EnumerateFiles(fotos, "*.jpg", SearchOption.AllDirectories))
+                    foreach (var f in ArchivosDeFotos(fotos))
                     {
                         var rel = Path.GetRelativePath(Carpeta, f).Replace('\\', '/');
                         archive.CreateEntryFromFile(f, rel, CompressionLevel.NoCompression);
@@ -177,7 +185,10 @@ public sealed class Respaldos(BaseDeDatos db)
                 {
                     var name = entry.FullName.Replace('\\', '/');
                     var permitido = name == BaseDeDatos.NombreArchivo ||
-                                    (name.StartsWith("Fotos/", StringComparison.Ordinal) && name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+                                    (name == ArchivoClave && entry.Length == 32) ||
+                                    (name.StartsWith("Fotos/", StringComparison.Ordinal) &&
+                                     (name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
+                                      name.EndsWith(".stf", StringComparison.OrdinalIgnoreCase)));
                     if (!permitido) throw new ValidationException("La copia de seguridad contiene archivos no esperados.");
                     var target = Path.GetFullPath(Path.Combine(dir, name));
                     if (!target.StartsWith(raiz, StringComparison.OrdinalIgnoreCase))
@@ -233,13 +244,17 @@ public sealed class Respaldos(BaseDeDatos db)
             return new ResumenCopia(
                 ultima is null ? null : Sql.Utc(ultima).ToLocalTime(),
                 Count("places"), Count("contacts"), Count("visits"), Count("parcels"),
-                Directory.Exists(fotos) ? Directory.EnumerateFiles(fotos, "*.jpg", SearchOption.AllDirectories).Count() : 0);
+                Directory.Exists(fotos) ? ArchivosDeFotos(fotos).Count() : 0);
         }
         catch (SqliteException)
         {
             throw new ValidationException("La base de datos de la copia está dañada.");
         }
     }
+
+    private static IEnumerable<string> ArchivosDeFotos(string carpeta) =>
+        Directory.EnumerateFiles(carpeta, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".stf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
 
     private static void BorrarCarpeta(string dir)
     {
