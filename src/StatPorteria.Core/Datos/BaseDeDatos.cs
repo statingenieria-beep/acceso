@@ -80,6 +80,40 @@ public sealed class BaseDeDatos
         CREATE UNIQUE INDEX ux_contacts_active ON contacts(place_id, kind, name_key) WHERE active = 1;
         CREATE INDEX ix_contacts_place ON contacts(place_id);
         """,
+
+        // 2: visitantes y visitas
+        """
+        CREATE TABLE visitors (
+            id            INTEGER PRIMARY KEY,
+            document      TEXT    NOT NULL UNIQUE,
+            given_names   TEXT    NOT NULL,
+            family_names  TEXT    NOT NULL,
+            created_at    TEXT    NOT NULL,
+            updated_at    TEXT    NOT NULL
+        );
+
+        CREATE TABLE visits (
+            id               INTEGER PRIMARY KEY,
+            visitor_id       INTEGER REFERENCES visitors(id),
+            document         TEXT,
+            given_names      TEXT    NOT NULL,
+            family_names     TEXT    NOT NULL,
+            name_key         TEXT    NOT NULL,
+            place_id         INTEGER NOT NULL REFERENCES places(id),
+            contact_id       INTEGER REFERENCES contacts(id),
+            authorized_by    TEXT    NOT NULL,
+            host_authorized  INTEGER NOT NULL DEFAULT 0,
+            plate            TEXT,
+            photo            TEXT,
+            is_test          INTEGER NOT NULL DEFAULT 0,
+            entered_at       TEXT    NOT NULL,
+            exited_at        TEXT
+        );
+        CREATE UNIQUE INDEX ux_visits_inside_document ON visits(document) WHERE exited_at IS NULL AND document IS NOT NULL;
+        CREATE INDEX ix_visits_inside ON visits(exited_at) WHERE exited_at IS NULL;
+        CREATE INDEX ix_visits_entered ON visits(entered_at DESC);
+        CREATE INDEX ix_visits_document ON visits(document);
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

@@ -30,14 +30,35 @@ internal sealed class MainForm : Form
             Location = new Point(22, 38),
         });
 
+        var dentro = new Label
+        {
+            AutoSize = true,
+            Font = Ui.Bold,
+            ForeColor = Color.White,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+        };
+        header.Controls.Add(dentro);
+        header.Resize += (_, _) => dentro.Location = new Point(header.Width - dentro.Width - 24, 22);
+
         var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(16, 6) };
-        tabs.TabPages.Add(Pendiente("Visitantes", "El registro de visitantes llega en la etapa 2."));
+        var visitantesPage = new VisitantesPage(db) { Dock = DockStyle.Fill };
+        visitantesPage.Cambio += (_, _) =>
+        {
+            dentro.Text = $"VISITANTES DENTRO: {visitantesPage.ContarDentro()}";
+            dentro.Location = new Point(header.Width - dentro.Width - 24, 22);
+        };
+        var visitantes = new TabPage("Visitantes");
+        visitantes.Controls.Add(visitantesPage);
+        tabs.TabPages.Add(visitantes);
         tabs.TabPages.Add(Pendiente("Correspondencia", "La recepción y entrega de correspondencia llega en la etapa 3."));
         var directorio = new TabPage("Directorio");
         directorio.Controls.Add(new DirectorioPage(db) { Dock = DockStyle.Fill });
         tabs.TabPages.Add(directorio);
         tabs.TabPages.Add(Pendiente("Reportes", "Los reportes y copias de seguridad llegan en la etapa 4."));
-        tabs.SelectedTab = directorio;
+        tabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (tabs.SelectedTab == visitantes) visitantesPage.Refrescar();
+        };
 
         var status = new StatusStrip();
         status.Items.Add(new ToolStripStatusLabel("Modo local · Datos en " + db.Path));
