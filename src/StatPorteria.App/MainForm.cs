@@ -1,11 +1,15 @@
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Respaldo;
 
 namespace StatPorteria.App;
 
 internal sealed class MainForm : Form
 {
+    private readonly BaseDeDatos _db;
+
     public MainForm(BaseDeDatos db)
     {
+        _db = db;
         Text = "STAT Portería";
         Font = Ui.Base;
         MinimumSize = new Size(1000, 640);
@@ -62,31 +66,50 @@ internal sealed class MainForm : Form
         var directorio = new TabPage("Directorio");
         directorio.Controls.Add(new DirectorioPage(db) { Dock = DockStyle.Fill });
         tabs.TabPages.Add(directorio);
-        tabs.TabPages.Add(Pendiente("Reportes", "Los reportes y copias de seguridad llegan en la etapa 4."));
+        var reportesPage = new ReportesPage(db, ObtenerClave) { Dock = DockStyle.Fill };
+        var reportes = new TabPage("Reportes");
+        reportes.Controls.Add(reportesPage);
+        tabs.TabPages.Add(reportes);
         tabs.SelectedIndexChanged += (_, _) =>
         {
             if (tabs.SelectedTab == visitantes) visitantesPage.Refrescar();
             else if (tabs.SelectedTab == correspondencia) correspondenciaPage.Refrescar();
+            else if (tabs.SelectedTab == reportes) reportesPage.Refrescar();
         };
 
         var status = new StatusStrip();
         status.Items.Add(new ToolStripStatusLabel("Modo local · Datos en " + db.Path));
+        var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight };
+        status.Items.Add(estadoCopia);
+
+        // Copia automática del día, en segundo plano para no demorar el inicio.
+        Shown += async (_, _) =>
+        {
+            var clave = ObtenerClave();
+            if (clave is null) { estadoCopia.Text = "Copia automática no disponible en este PC."; return; }
+            try
+            {
+                var creada = await Task.Run(() => new Respaldos(db).CopiaAutomaticaDiaria(clave));
+                estadoCopia.Text = creada is null ? "Copia automática de hoy: lista." : "Copia automática de hoy creada.";
+            }
+            catch (Exception ex)
+            {
+                estadoCopia.Text = "No se pudo crear la copia automática: " + ex.Message;
+            }
+        };
 
         Controls.Add(tabs);
         Controls.Add(header);
         Controls.Add(status);
     }
 
-    private static TabPage Pendiente(string title, string text)
+    private byte[]? _clave;
+
+    private byte[]? ObtenerClave()
     {
-        var page = new TabPage(title);
-        page.Controls.Add(new Label
-        {
-            Text = text,
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = Color.DimGray,
-        });
-        return page;
+        if (_clave is not null) return _clave;
+        try { _clave = ClaveLocal.Obtener(Path.GetDirectoryName(_db.Path)!); }
+        catch (Exception) { _clave = null; }
+        return _clave;
     }
 }

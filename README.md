@@ -12,7 +12,7 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 | 1 | Proyecto base, base de datos, directorio de destinos y contactos, importación desde Excel | Hecha |
 | 2 | Visitantes: ingreso, salida, búsqueda, fotos, autorización por WhatsApp | Hecha |
 | 3 | Correspondencia: recepción, avisos manuales, entrega | Hecha |
-| 4 | Reporte mensual en Excel, copia automática y restaurar | Pendiente |
+| 4 | Reporte mensual en Excel, copias cifradas (automática diaria y con contraseña) y restaurar | Hecha |
 | 5 | Usuarios de portería, aviso de datos personales, licencia e instalador | Pendiente |
 
 ## Tecnología
@@ -56,3 +56,15 @@ La plantilla se genera desde la aplicación (Directorio > Guardar plantilla) y t
 Tipo de lugar · Apartamento u oficina · Tipo de persona · Nombre completo · Teléfono · Correo · Acepta WhatsApp · Acepta correo
 
 La importación muestra una vista previa, aplica todo o nada y nunca borra registros.
+
+## Copias de seguridad
+
+- **Automáticas:** al abrir la app se crea una copia del día en `%LOCALAPPDATA%\STAT Porteria\Copias`
+  (se conservan 14). Van cifradas con una clave de este PC protegida por Windows (DPAPI), así que solo sirven
+  en este mismo PC y usuario.
+- **Con contraseña:** Reportes > Crear copia con contraseña. Sirve para restaurar en otro PC. Sin la contraseña
+  no se puede abrir.
+- Formato `.statbk`: zip con la base de datos y las fotos, cifrado por bloques con AES-256-GCM. La clave sale de
+  la contraseña con PBKDF2-SHA256 (600.000 iteraciones). Se detectan archivos alterados o recortados.
+- Antes de restaurar se revisa la copia (integridad y versión) y se guarda el estado actual como
+  `antes-de-restaurar-*.statbk`.
