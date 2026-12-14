@@ -130,7 +130,10 @@ internal sealed class VisitantesPage : UserControl
         var foto = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         foto.Controls.Add(_foto);
         var fotoBtns = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(8, 0, 0, 0) };
-        fotoBtns.Controls.Add(Ui.Button("Cargar foto", (_, _) => CargarFoto()));
+        fotoBtns.Controls.Add(Ui.Button("Tomar foto", (_, _) => TomarFoto(), primary: true));
+        var cargar = Ui.Button("Cargar archivo", (_, _) => CargarFoto());
+        cargar.Margin = new Padding(0, 6, 0, 0);
+        fotoBtns.Controls.Add(cargar);
         var quitar = Ui.Button("Quitar foto", (_, _) => QuitarFoto());
         quitar.Margin = new Padding(0, 6, 0, 0);
         fotoBtns.Controls.Add(quitar);
@@ -299,16 +302,28 @@ internal sealed class VisitantesPage : UserControl
                 "WhatsApp", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
+    private void TomarFoto()
+    {
+        using var dlg = new CamaraDialog();
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.FotoJpg is { } jpg) MostrarFoto(jpg);
+    }
+
+    private void MostrarFoto(byte[] jpg)
+    {
+        _fotoJpg = jpg;
+        _foto.Image?.Dispose();
+        using var ms = new MemoryStream(jpg);
+        using var temporal = new Bitmap(ms);
+        _foto.Image = new Bitmap(temporal); // copia independiente del flujo
+    }
+
     private void CargarFoto()
     {
         using var dlg = new OpenFileDialog { Title = "Seleccionar foto del visitante", Filter = "Fotos JPG o PNG|*.jpg;*.jpeg;*.png" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         byte[]? jpg = null;
         if (!Ui.Try(this, () => jpg = FotoPreparada.Desde(dlg.FileName)) || jpg is null) return;
-        _fotoJpg = jpg;
-        _foto.Image?.Dispose();
-        using var ms = new MemoryStream(jpg);
-        _foto.Image = new Bitmap(ms);
+        MostrarFoto(jpg);
     }
 
     private void QuitarFoto()
