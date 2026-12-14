@@ -1,4 +1,5 @@
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.App;
 
@@ -37,6 +38,25 @@ internal static class Program
             return;
         }
 
-        Application.Run(new MainForm(db));
+        var usuarios = new UsuariosService(db);
+        while (true)
+        {
+            Usuario usuario;
+            using (var acceso = new AccesoForm(usuarios))
+            {
+                if (acceso.ShowDialog() != DialogResult.OK || acceso.Usuario is null) return;
+                usuario = acceso.Usuario;
+            }
+
+            if (usuarios.DebeCambiarContrasena(usuario))
+            {
+                using var cambio = new CambiarContrasenaDialog(usuarios, usuario, obligatorio: true);
+                if (cambio.ShowDialog() != DialogResult.OK) continue;
+            }
+
+            using var main = new MainForm(db, usuarios, usuario);
+            Application.Run(main);
+            if (!main.CerrarSesion) return;
+        }
     }
 }

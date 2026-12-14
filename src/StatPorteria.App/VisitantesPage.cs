@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 using StatPorteria.Core.Directorio;
 using StatPorteria.Core.Visitas;
 
@@ -10,7 +11,7 @@ namespace StatPorteria.App;
 internal sealed class VisitantesPage : UserControl
 {
     private sealed record Fila(long Id, string Visitante, string Cedula, string Destino, string Visitado, string Autorizo,
-        string Placa, string Ingreso, string Salida, string Estado, Visita Visita);
+        string Placa, string Ingreso, string Salida, string Estado, string Usuario, Visita Visita);
 
     private readonly VisitasService _visitas;
     private readonly DirectorioService _directorio;
@@ -45,10 +46,13 @@ internal sealed class VisitantesPage : UserControl
 
     public event EventHandler? Cambio;
 
-    public VisitantesPage(BaseDeDatos db)
+    private readonly Usuario _usuario;
+
+    public VisitantesPage(BaseDeDatos db, Usuario usuario)
     {
-        _visitas = new VisitasService(db);
-        _directorio = new DirectorioService(db);
+        _usuario = usuario;
+        _visitas = new VisitasService(db, usuario);
+        _directorio = new DirectorioService(db, usuario);
         BackColor = Color.White;
         Padding = new Padding(12);
 
@@ -163,6 +167,7 @@ internal sealed class VisitantesPage : UserControl
         Ui.AddColumn(_grid, nameof(Fila.Ingreso), "Ingreso", 75);
         Ui.AddColumn(_grid, nameof(Fila.Salida), "Salida", 75);
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 55);
+        Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 
         var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
@@ -174,7 +179,8 @@ internal sealed class VisitantesPage : UserControl
         var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
         acciones.Controls.Add(Ui.Button("Registrar salida", (_, _) => RegistrarSalida(), primary: true));
         acciones.Controls.Add(Ui.Button("Ver foto", (_, _) => VerFoto()));
-        acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
+        if (_usuario.EsAdministrador)
+            acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
 
         panel.Controls.Add(_grid);
         panel.Controls.Add(filtros);
@@ -230,7 +236,8 @@ internal sealed class VisitantesPage : UserControl
         _grid.DataSource = visitas.Select(v => new Fila(
             v.Id, v.NombreCompleto + (v.EsPrueba ? " (prueba)" : ""), v.DocumentoEnmascarado, v.Destino, v.Visitado ?? "",
             v.Autorizo, v.Placa ?? "", Hora(v.Ingreso), v.Salida is { } s ? Hora(s) : "",
-            v.Dentro ? "Dentro" : "Salió", v)).ToList();
+            v.Dentro ? "Dentro" : "Salió",
+            v.RegistroSalida is { } us && us != v.RegistroIngreso ? $"{v.RegistroIngreso} / {us}" : v.RegistroIngreso ?? "", v)).ToList();
 
         _conteo.Text = visitas.Count == 0
             ? (_soloDentro.Checked ? "Nadie dentro" : "Sin coincidencias")

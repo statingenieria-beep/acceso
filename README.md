@@ -13,7 +13,8 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 | 2 | Visitantes: ingreso, salida, búsqueda, fotos, autorización por WhatsApp | Hecha |
 | 3 | Correspondencia: recepción, avisos manuales, entrega | Hecha |
 | 4 | Reporte mensual en Excel, copias cifradas (automática diaria y con contraseña) y restaurar | Hecha |
-| 5 | Usuarios de portería, aviso de datos personales, licencia e instalador | Pendiente |
+| 5 | Usuarios con inicio de sesión y roles (administrador y vigilante), registro de actividad | Hecha |
+| 6 | Aviso de datos personales, licencia e instalador | Pendiente |
 
 ## Tecnología
 
@@ -56,6 +57,22 @@ La plantilla se genera desde la aplicación (Directorio > Guardar plantilla) y t
 Tipo de lugar · Apartamento u oficina · Tipo de persona · Nombre completo · Teléfono · Correo · Acepta WhatsApp · Acepta correo
 
 La importación muestra una vista previa, aplica todo o nada y nunca borra registros.
+
+## Usuarios y roles
+
+- El primer uso pide crear la cuenta del **administrador**. Después, cada persona entra con su usuario y contraseña.
+- **Administrador**: todo. Directorio, reportes, copias de seguridad, restaurar y la pestaña Usuarios.
+- **Vigilante / portería**: registra visitantes y salidas, recibe correspondencia, prepara avisos y registra entregas.
+  No ve ni puede usar el directorio, los reportes, las copias ni los usuarios. Los permisos se comprueban también en
+  `StatPorteria.Core`, no solo ocultando pestañas.
+- El administrador crea los usuarios con una contraseña temporal; al primer ingreso el programa obliga a cambiarla.
+- Contraseñas guardadas con PBKDF2-SHA256 (600.000 iteraciones y sal). Tras 5 intentos fallidos el usuario queda
+  bloqueado 5 minutos; el administrador puede restablecer la contraseña y desbloquearlo.
+- Siempre queda al menos un administrador activo. Los usuarios no se borran: se desactivan y sus registros se conservan.
+- Cada visita guarda quién registró el ingreso y la salida; cada envío, quién lo recibió, avisó y entregó.
+  El reporte mensual incluye esas columnas.
+- Registro de actividad (pestaña Usuarios): ingresos, intentos fallidos, cambios al directorio, importaciones,
+  reportes, copias, restauraciones y cambios de usuarios.
 
 ## Protección de datos
 

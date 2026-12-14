@@ -35,6 +35,9 @@ public sealed record Envio
     public DateTime? UltimoAviso { get; init; }
     public CanalAviso? CanalUltimoAviso { get; init; }
     public int Avisos { get; init; }
+    /// <summary>Usuario que recibió en portería (vacío en registros anteriores a los usuarios).</summary>
+    public string? RecibidoPor { get; init; }
+    public string? EntregadoPor { get; init; }
 
     public bool Pendiente => Entregado is null;
     public string Estado => Entregado is not null ? "Entregado" : Avisos > 0 ? "Avisado" : "Pendiente";

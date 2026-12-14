@@ -15,8 +15,8 @@ public class VisitasServiceTests : IDisposable
 
     public VisitasServiceTests()
     {
-        var dir = new DirectorioService(_t.Db);
-        _v = new VisitasService(_t.Db);
+        var dir = new DirectorioService(_t.Db, _t.Admin);
+        _v = new VisitasService(_t.Db, _t.Admin);
         _apto = dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre A - 0203" });
         _ana = dir.GuardarContacto(new Contact
         {
@@ -119,7 +119,7 @@ public class VisitasServiceTests : IDisposable
     [Fact]
     public void Contacto_debe_ser_del_destino()
     {
-        var otro = new DirectorioService(_t.Db).GuardarDestino(new Place { Kind = PlaceKind.Oficina, Label = "101" });
+        var otro = new DirectorioService(_t.Db, _t.Admin).GuardarDestino(new Place { Kind = PlaceKind.Oficina, Label = "101" });
         Assert.Throws<ValidationException>(() => _v.RegistrarIngreso(Ingreso() with { PlaceId = otro.Id }));
     }
 
@@ -190,7 +190,7 @@ public class VisitasServiceTests : IDisposable
     public void Con_otra_clave_la_cedula_no_coincide()
     {
         _v.RegistrarIngreso(Ingreso());
-        var otra = new VisitasService(_t.Reabrir(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        var otra = new VisitasService(_t.Reabrir(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)), _t.Admin);
         Assert.Empty(otra.Listar(new FiltroVisitas { Documento = "1020304050" }));
     }
 
@@ -212,7 +212,7 @@ public class VisitasServiceTests : IDisposable
             cmd.ExecuteNonQuery();
         }
 
-        var vis = new VisitasService(_t.Reabrir());
+        var vis = new VisitasService(_t.Reabrir(), _t.Admin);
         var lista = vis.Listar(new FiltroVisitas { Documento = "1020304050" });
         Assert.Equal(v.Id, Assert.Single(lista).Id);
         Assert.Equal("••••••4050", lista[0].DocumentoEnmascarado);

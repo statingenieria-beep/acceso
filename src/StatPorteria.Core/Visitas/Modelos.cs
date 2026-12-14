@@ -37,6 +37,9 @@ public sealed record Visita
     public bool EsPrueba { get; init; }
     public DateTime Ingreso { get; init; }
     public DateTime? Salida { get; init; }
+    /// <summary>Usuario que registró el ingreso (vacío en registros anteriores a los usuarios).</summary>
+    public string? RegistroIngreso { get; init; }
+    public string? RegistroSalida { get; init; }
 
     public string NombreCompleto => string.IsNullOrEmpty(Apellidos) ? Nombres : $"{Nombres} {Apellidos}";
     public bool Dentro => Salida is null;

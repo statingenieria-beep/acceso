@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 using StatPorteria.Core.Reportes;
 using StatPorteria.Core.Respaldo;
 
@@ -22,10 +23,13 @@ internal sealed class ReportesPage : UserControl
     private readonly ListBox _automaticas = new() { Width = 420, Height = 160 };
     private readonly Label _estadoCopias = new() { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(700, 0) };
 
-    public ReportesPage(BaseDeDatos db, Func<byte[]?> claveLocal)
+    private readonly Usuario _usuario;
+
+    public ReportesPage(BaseDeDatos db, Usuario usuario, Func<byte[]?> claveLocal)
     {
         _db = db;
-        _respaldos = new Respaldos(db);
+        _usuario = usuario;
+        _respaldos = new Respaldos(db, usuario);
         _claveLocal = claveLocal;
         BackColor = Color.White;
         Padding = new Padding(20);
@@ -98,7 +102,7 @@ internal sealed class ReportesPage : UserControl
         var mes = _mes.SelectedIndex + 1;
         var anio = (int)_anio.Value;
         ReporteMensual? r = null;
-        if (!Ui.Try(this, () => r = ReporteMensual.Generar(_db, anio, mes, _pruebas.Checked)) || r is null) return;
+        if (!Ui.Try(this, () => r = ReporteMensual.Generar(_db, _usuario, anio, mes, _pruebas.Checked)) || r is null) return;
         if (r.Visitas + r.Envios == 0)
         {
             _resultado.Text = "Sin movimientos para exportar en ese mes.";

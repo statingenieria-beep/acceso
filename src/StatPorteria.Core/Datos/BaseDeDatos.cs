@@ -157,6 +157,40 @@ public sealed class BaseDeDatos
         ALTER TABLE visits ADD COLUMN doc_mask TEXT;
         ALTER TABLE visits ADD COLUMN doc_enc TEXT;
         """,
+
+        // 5: usuarios, roles y quién hizo cada registro
+        """
+        CREATE TABLE users (
+            id               INTEGER PRIMARY KEY,
+            username         TEXT    NOT NULL COLLATE NOCASE,
+            full_name        TEXT    NOT NULL,
+            role             INTEGER NOT NULL CHECK (role IN (1, 2)),
+            pass_hash        TEXT    NOT NULL,
+            must_change      INTEGER NOT NULL DEFAULT 0,
+            active           INTEGER NOT NULL DEFAULT 1,
+            failed_attempts  INTEGER NOT NULL DEFAULT 0,
+            locked_until     TEXT,
+            last_login       TEXT,
+            created_at       TEXT    NOT NULL,
+            updated_at       TEXT    NOT NULL
+        );
+        CREATE UNIQUE INDEX ux_users_username ON users(username);
+
+        CREATE TABLE audit_log (
+            id       INTEGER PRIMARY KEY,
+            user_id  INTEGER REFERENCES users(id),
+            action   TEXT    NOT NULL,
+            detail   TEXT,
+            at       TEXT    NOT NULL
+        );
+        CREATE INDEX ix_audit_at ON audit_log(at DESC);
+
+        ALTER TABLE visits ADD COLUMN created_by INTEGER REFERENCES users(id);
+        ALTER TABLE visits ADD COLUMN exited_by INTEGER REFERENCES users(id);
+        ALTER TABLE parcels ADD COLUMN received_by INTEGER REFERENCES users(id);
+        ALTER TABLE parcels ADD COLUMN delivered_by INTEGER REFERENCES users(id);
+        ALTER TABLE parcel_notices ADD COLUMN user_id INTEGER REFERENCES users(id);
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

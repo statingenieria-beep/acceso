@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Directorio;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Excel;
 
@@ -38,7 +39,7 @@ public sealed class ResumenImportacion
 /// Lee la plantilla del directorio, muestra qué cambiaría y lo aplica en una sola transacción.
 /// Nunca elimina ni desactiva registros.
 /// </summary>
-public sealed class ImportadorDirectorio(BaseDeDatos db)
+public sealed class ImportadorDirectorio(BaseDeDatos db, Usuario usuario)
 {
     public const long MaxBytes = 16 * 1024 * 1024;
     public const int MaxFilas = 5000;
@@ -169,6 +170,7 @@ public sealed class ImportadorDirectorio(BaseDeDatos db)
     /// <summary>Calcula qué cambiaría sin modificar la base de datos.</summary>
     public ResumenImportacion VistaPrevia(IReadOnlyList<FilaDirectorio> filas)
     {
+        usuario.ExigirAdministrador();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var resumen = Planear(c, tx, filas, aplicar: false);
@@ -179,6 +181,7 @@ public sealed class ImportadorDirectorio(BaseDeDatos db)
     /// <summary>Aplica la importación completa o nada.</summary>
     public ResumenImportacion Aplicar(IReadOnlyList<FilaDirectorio> filas)
     {
+        usuario.ExigirAdministrador();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var resumen = Planear(c, tx, filas, aplicar: true);
@@ -187,6 +190,8 @@ public sealed class ImportadorDirectorio(BaseDeDatos db)
             tx.Rollback();
             return resumen;
         }
+        UsuariosService.Auditar(c, tx, usuario.Id, "Directorio importado desde Excel",
+            $"{resumen.DestinosNuevos.Count} destinos nuevos, {resumen.ContactosNuevos.Count} contactos nuevos, {resumen.ContactosActualizados.Count} actualizados");
         tx.Commit();
         return resumen;
     }

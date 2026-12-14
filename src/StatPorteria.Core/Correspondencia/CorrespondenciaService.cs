@@ -2,11 +2,12 @@ using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Directorio;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Correspondencia;
 
 /// <summary>Recepción, avisos manuales y entrega de correspondencia.</summary>
-public sealed class CorrespondenciaService(BaseDeDatos db)
+public sealed class CorrespondenciaService(BaseDeDatos db, Usuario usuario)
 {
     public const string AsuntoAviso = "Correspondencia disponible en portería";
 
@@ -36,12 +37,12 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
 
         var id = (long)Sql.Scalar(c, tx,
             """
-            INSERT INTO parcels(place_id, contact_id, addressee, sender, description, guide, search_key, is_test, received_at)
-            VALUES ($p, $c, $a, $s, $d, $g, $k, $t, $now) RETURNING id
+            INSERT INTO parcels(place_id, contact_id, addressee, sender, description, guide, search_key, is_test, received_at, received_by)
+            VALUES ($p, $c, $a, $s, $d, $g, $k, $t, $now, $u) RETURNING id
             """,
             ("$p", place.Id), ("$c", contact.Id), ("$a", contact.FullName), ("$s", Nulo(remitente)), ("$d", descripcion),
             ("$g", Nulo(guia)), ("$k", TextKeys.Key($"{place.Label} {contact.FullName} {remitente} {guia}")),
-            ("$t", n.EsPrueba), ("$now", DateTime.UtcNow.ToString("O")))!;
+            ("$t", n.EsPrueba), ("$now", DateTime.UtcNow.ToString("O")), ("$u", usuario.Id))!;
         tx.Commit();
         return Leer(c, null, "e.id = $id", 1, ("$id", id)).Single();
     }
@@ -63,8 +64,8 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
         using var tx = c.BeginTransaction();
         var (_, contacto) = PrepararAviso(c, tx, envioId, canal);
         Sql.Exec(c, tx,
-            "INSERT INTO parcel_notices(parcel_id, contact_id, channel, notified_at) VALUES ($p, $c, $ch, $now)",
-            ("$p", envioId), ("$c", contacto.Id), ("$ch", canal.ToString()), ("$now", DateTime.UtcNow.ToString("O")));
+            "INSERT INTO parcel_notices(parcel_id, contact_id, channel, notified_at, user_id) VALUES ($p, $c, $ch, $now, $u)",
+            ("$p", envioId), ("$c", contacto.Id), ("$ch", canal.ToString()), ("$now", DateTime.UtcNow.ToString("O")), ("$u", usuario.Id));
         tx.Commit();
         return Leer(c, null, "e.id = $id", 1, ("$id", envioId)).Single();
     }
@@ -92,8 +93,8 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
             throw new ValidationException("Escribe el nombre de quien recibe.");
         using var c = db.Abrir();
         var n = Sql.Exec(c, null,
-            "UPDATE parcels SET delivered_at = $now, delivered_to = $r WHERE id = $id AND delivered_at IS NULL",
-            ("$now", DateTime.UtcNow.ToString("O")), ("$r", nombre), ("$id", envioId));
+            "UPDATE parcels SET delivered_at = $now, delivered_to = $r, delivered_by = $u WHERE id = $id AND delivered_at IS NULL",
+            ("$now", DateTime.UtcNow.ToString("O")), ("$r", nombre), ("$u", usuario.Id), ("$id", envioId));
         if (n == 0) throw new ValidationException("La correspondencia seleccionada ya no está pendiente.");
         return Leer(c, null, "e.id = $id", 1, ("$id", envioId)).Single();
     }
@@ -121,6 +122,7 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
 
     public void EliminarPrueba(long envioId)
     {
+        usuario.ExigirAdministrador();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var e = Leer(c, tx, "e.id = $id", 1, ("$id", envioId)).SingleOrDefault()
@@ -129,6 +131,7 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
             throw new ValidationException("Solo se pueden eliminar registros identificados como prueba.");
         Sql.Exec(c, tx, "DELETE FROM parcel_notices WHERE parcel_id = $id", ("$id", envioId));
         Sql.Exec(c, tx, "DELETE FROM parcels WHERE id = $id", ("$id", envioId));
+        UsuariosService.Auditar(c, tx, usuario.Id, "Correspondencia de prueba eliminada", e.Destinatario);
         tx.Commit();
     }
 
@@ -193,9 +196,12 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
                    e.is_test, e.received_at, e.delivered_at, e.delivered_to,
                    (SELECT COUNT(*) FROM parcel_notices n WHERE n.parcel_id = e.id),
                    (SELECT n.notified_at FROM parcel_notices n WHERE n.parcel_id = e.id ORDER BY n.id DESC LIMIT 1),
-                   (SELECT n.channel FROM parcel_notices n WHERE n.parcel_id = e.id ORDER BY n.id DESC LIMIT 1)
+                   (SELECT n.channel FROM parcel_notices n WHERE n.parcel_id = e.id ORDER BY n.id DESC LIMIT 1),
+                   ur.username, ud.username
             FROM parcels e
             JOIN places p ON p.id = e.place_id
+            LEFT JOIN users ur ON ur.id = e.received_by
+            LEFT JOIN users ud ON ud.id = e.delivered_by
             """ + (where is null ? "" : " WHERE " + where) + " ORDER BY e.received_at DESC, e.id DESC LIMIT $limit";
         using var cmd = Sql.Command(c, tx, sql, [.. args, ("$limit", Math.Clamp(limit, 1, 5000))]);
         using var r = cmd.ExecuteReader();
@@ -219,6 +225,8 @@ public sealed class CorrespondenciaService(BaseDeDatos db)
                 Avisos = r.GetInt32(13),
                 UltimoAviso = r.IsDBNull(14) ? null : Sql.Utc(r.GetString(14)),
                 CanalUltimoAviso = r.IsDBNull(15) ? null : Enum.Parse<CanalAviso>(r.GetString(15)),
+                RecibidoPor = r.NullableString(16),
+                EntregadoPor = r.NullableString(17),
             });
         }
         return list;
