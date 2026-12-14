@@ -1,5 +1,6 @@
 using StatPorteria.Core.Correspondencia;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 using StatPorteria.Core.Directorio;
 
 namespace StatPorteria.App;
@@ -8,7 +9,7 @@ namespace StatPorteria.App;
 internal sealed class CorrespondenciaPage : UserControl
 {
     private sealed record Fila(string Destino, string Destinatario, string Remitente, string Descripcion, string Guia,
-        string Recibido, string Aviso, string Entrega, string Estado, Envio Envio);
+        string Recibido, string Aviso, string Entrega, string Estado, string Usuario, Envio Envio);
 
     private readonly CorrespondenciaService _service;
     private readonly DirectorioService _directorio;
@@ -34,10 +35,13 @@ internal sealed class CorrespondenciaPage : UserControl
 
     public event EventHandler? Cambio;
 
-    public CorrespondenciaPage(BaseDeDatos db)
+    private readonly Usuario _usuario;
+
+    public CorrespondenciaPage(BaseDeDatos db, Usuario usuario)
     {
-        _service = new CorrespondenciaService(db);
-        _directorio = new DirectorioService(db);
+        _usuario = usuario;
+        _service = new CorrespondenciaService(db, usuario);
+        _directorio = new DirectorioService(db, usuario);
         BackColor = Color.White;
         Padding = new Padding(12);
 
@@ -105,6 +109,7 @@ internal sealed class CorrespondenciaPage : UserControl
         Ui.AddColumn(_grid, nameof(Fila.Aviso), "Aviso", 90);
         Ui.AddColumn(_grid, nameof(Fila.Entrega), "Entrega", 120);
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 60);
+        Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 
         var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
@@ -115,7 +120,8 @@ internal sealed class CorrespondenciaPage : UserControl
         var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
         acciones.Controls.Add(Ui.Button("Registrar entrega", (_, _) => Entregar(), primary: true));
         acciones.Controls.Add(Ui.Button("Preparar aviso", (_, _) => Avisar()));
-        acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
+        if (_usuario.EsAdministrador)
+            acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
 
         panel.Controls.Add(_grid);
         panel.Controls.Add(filtros);
@@ -165,7 +171,8 @@ internal sealed class CorrespondenciaPage : UserControl
             Hora(e.Recibido),
             e.UltimoAviso is { } a ? $"{e.CanalUltimoAviso} {Hora(a)}" + (e.Avisos > 1 ? $" ({e.Avisos})" : "") : "Sin aviso",
             e.Entregado is { } d ? $"{e.EntregadoA}, {Hora(d)}" : "",
-            e.Estado, e)).ToList();
+            e.Estado,
+            e.EntregadoPor is { } ud && ud != e.RecibidoPor ? $"{e.RecibidoPor} / {ud}" : e.RecibidoPor ?? "", e)).ToList();
         _conteo.Text = envios.Count == 0
             ? (_soloPendientes.Checked ? "Sin entregas pendientes" : "Sin coincidencias")
             : $"{envios.Count} envíos" + (envios.Count >= 300 ? " (los más recientes)" : "");

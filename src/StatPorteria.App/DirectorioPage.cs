@@ -1,5 +1,6 @@
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 using StatPorteria.Core.Directorio;
 using StatPorteria.Core.Excel;
 
@@ -28,10 +29,10 @@ internal sealed class DirectorioPage : UserControl
     private List<FilaDestino> _filasDestinos = [];
     private List<FilaContacto> _filasContactos = [];
 
-    public DirectorioPage(BaseDeDatos db)
+    public DirectorioPage(BaseDeDatos db, Usuario usuario)
     {
-        _service = new DirectorioService(db);
-        _importador = new ImportadorDirectorio(db);
+        _service = new DirectorioService(db, usuario);
+        _importador = new ImportadorDirectorio(db, usuario);
         Padding = new Padding(12);
         BackColor = Color.White;
 

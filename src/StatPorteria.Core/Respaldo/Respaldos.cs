@@ -2,6 +2,7 @@ using System.IO.Compression;
 using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Respaldo;
 
@@ -14,7 +15,11 @@ public sealed record ResumenCopia(DateTime? Fecha, int Destinos, int Contactos, 
 /// - Con contraseña: para guardar fuera del PC y restaurar en otro equipo.
 /// - Automáticas: cifradas con una clave local (protegida por Windows), una por día, se conservan 14.
 /// </summary>
-public sealed class Respaldos(BaseDeDatos db)
+/// <summary>
+/// Copias de seguridad. Crear, revisar y restaurar copias con contraseña es solo para administradores;
+/// la copia automática diaria la hace la aplicación con cualquier usuario.
+/// </summary>
+public sealed class Respaldos(BaseDeDatos db, Usuario usuario)
 {
     public const string Extension = ".statbk";
     public const int MinContrasena = 8;
@@ -32,12 +37,15 @@ public sealed class Respaldos(BaseDeDatos db)
 
     public void CrearConContrasena(string destino, string contrasena)
     {
+        usuario.ExigirAdministrador();
         ValidarContrasena(contrasena);
         if (!destino.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
             throw new ValidationException($"Guarda la copia con la extensión {Extension}.");
         if (string.Equals(Path.GetFullPath(destino), db.Path, StringComparison.OrdinalIgnoreCase))
             throw new ValidationException("Escoge un archivo distinto de la base de datos activa.");
         Crear(destino, zip => ArchivoCifrado.CifrarConContrasena(zip, Temp(destino), contrasena));
+        using var c = db.Abrir();
+        UsuariosService.Auditar(c, null, usuario.Id, "Copia de seguridad creada", Path.GetFileName(destino));
     }
 
     /// <summary>Crea la copia automática del día si aún no existe y borra las más antiguas.</summary>
@@ -69,6 +77,7 @@ public sealed class Respaldos(BaseDeDatos db)
     /// <summary>Descifra y revisa una copia sin aplicarla. Devuelve qué contiene.</summary>
     public ResumenCopia Revisar(string origen, string? contrasena, byte[]? claveLocal)
     {
+        usuario.ExigirAdministrador();
         var dir = Desempacar(origen, contrasena, claveLocal);
         try { return Resumen(Path.Combine(dir, BaseDeDatos.NombreArchivo)); }
         finally { BorrarCarpeta(dir); }
@@ -81,10 +90,13 @@ public sealed class Respaldos(BaseDeDatos db)
     /// </summary>
     public byte[]? Restaurar(string origen, string? contrasena, byte[]? claveLocal)
     {
+        usuario.ExigirAdministrador();
         var dir = Desempacar(origen, contrasena, claveLocal);
         try
         {
             Resumen(Path.Combine(dir, BaseDeDatos.NombreArchivo)); // valida antes de tocar nada
+            using (var c = db.Abrir())
+                UsuariosService.Auditar(c, null, usuario.Id, "Copia de seguridad restaurada", Path.GetFileName(origen));
 
             if (claveLocal is not null)
             {

@@ -1,11 +1,15 @@
 using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Directorio;
 
-/// <summary>Altas, cambios y desactivación de destinos y contactos. Nunca borra registros.</summary>
-public sealed class DirectorioService(BaseDeDatos db)
+/// <summary>
+/// Altas, cambios y desactivación de destinos y contactos. Nunca borra registros.
+/// Consultar lo puede hacer cualquier usuario; modificar, solo un administrador.
+/// </summary>
+public sealed class DirectorioService(BaseDeDatos db, Usuario usuario)
 {
     // ---------- Consultas ----------
 
@@ -38,10 +42,12 @@ public sealed class DirectorioService(BaseDeDatos db)
 
     public Place GuardarDestino(Place place)
     {
+        usuario.ExigirAdministrador();
         place = ValidarDestino(place);
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var saved = GuardarDestino(c, tx, place);
+        UsuariosService.Auditar(c, tx, usuario.Id, place.Id == 0 ? "Destino creado" : "Destino editado", $"{saved.Kind} {saved.Label}");
         tx.Commit();
         return saved;
     }
@@ -87,6 +93,7 @@ public sealed class DirectorioService(BaseDeDatos db)
 
     public void DesactivarDestino(long placeId)
     {
+        usuario.ExigirAdministrador();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var activos = Convert.ToInt64(Scalar(c, tx,
@@ -96,6 +103,7 @@ public sealed class DirectorioService(BaseDeDatos db)
         var n = Exec(c, tx, "UPDATE places SET active = 0, updated_at = $now WHERE id = $id AND active = 1",
             ("$now", BaseDeDatos.Ahora()), ("$id", placeId));
         if (n == 0) throw new ValidationException("El destino ya estaba desactivado.");
+        UsuariosService.Auditar(c, tx, usuario.Id, "Destino desactivado", $"id {placeId}");
         tx.Commit();
     }
 
@@ -116,10 +124,12 @@ public sealed class DirectorioService(BaseDeDatos db)
 
     public Contact GuardarContacto(Contact contact)
     {
+        usuario.ExigirAdministrador();
         contact = ValidarContacto(contact);
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var saved = GuardarContacto(c, tx, contact);
+        UsuariosService.Auditar(c, tx, usuario.Id, contact.Id == 0 ? "Contacto creado" : "Contacto editado", saved.FullName);
         tx.Commit();
         return saved;
     }
@@ -172,11 +182,13 @@ public sealed class DirectorioService(BaseDeDatos db)
 
     public void DesactivarContacto(long contactId)
     {
+        usuario.ExigirAdministrador();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var n = Exec(c, tx, "UPDATE contacts SET active = 0, updated_at = $now WHERE id = $id AND active = 1",
             ("$now", BaseDeDatos.Ahora()), ("$id", contactId));
         if (n == 0) throw new ValidationException("El contacto ya estaba desactivado.");
+        UsuariosService.Auditar(c, tx, usuario.Id, "Contacto desactivado", $"id {contactId}");
         tx.Commit();
     }
 

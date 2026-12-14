@@ -8,7 +8,7 @@ public class DirectorioServiceTests : IDisposable
     private readonly TestDb _t = new();
     private readonly DirectorioService _s;
 
-    public DirectorioServiceTests() => _s = new DirectorioService(_t.Db);
+    public DirectorioServiceTests() => _s = new DirectorioService(_t.Db, _t.Admin);
 
     public void Dispose() => _t.Dispose();
 
@@ -103,7 +103,7 @@ public class DirectorioServiceTests : IDisposable
     {
         var p = Apto();
         Ana(p.Id);
-        var otra = new DirectorioService(_t.Reabrir());
+        var otra = new DirectorioService(_t.Reabrir(), _t.Admin);
         Assert.Single(otra.ListarContactos());
     }
 }

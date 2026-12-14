@@ -13,8 +13,8 @@ public class ImportadorDirectorioTests : IDisposable
 
     public ImportadorDirectorioTests()
     {
-        _imp = new ImportadorDirectorio(_t.Db);
-        _dir = new DirectorioService(_t.Db);
+        _imp = new ImportadorDirectorio(_t.Db, _t.Admin);
+        _dir = new DirectorioService(_t.Db, _t.Admin);
     }
 
     public void Dispose() => _t.Dispose();

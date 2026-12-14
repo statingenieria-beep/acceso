@@ -1,4 +1,5 @@
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Tests;
 
@@ -10,7 +11,18 @@ public sealed class TestDb : IDisposable
     {
         Directory.CreateDirectory(_dir);
         Db = new BaseDeDatos(Path.Combine(_dir, "porteria.db"), Clave);
+        Usuarios = new UsuariosService(Db) { Iteraciones = 10_000 };
+        Admin = Usuarios.CrearPrimerAdministrador("admin", "Administrador Pruebas", "Clave-Admin-1");
+        var cuenta = Usuarios.Crear(Admin, "vigilante", "Vigilante Pruebas", Rol.Vigilante, "temporal1");
+        Vigilante = new Usuario(cuenta.Id, cuenta.NombreUsuario, cuenta.Nombre, cuenta.Rol);
     }
+
+    public UsuariosService Usuarios { get; }
+
+    /// <summary>Administrador creado en cada base de pruebas.</summary>
+    public Usuario Admin { get; }
+
+    public Usuario Vigilante { get; }
 
     public byte[] Clave { get; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
 

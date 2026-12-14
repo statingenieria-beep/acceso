@@ -14,8 +14,8 @@ public class CorrespondenciaServiceTests : IDisposable
 
     public CorrespondenciaServiceTests()
     {
-        _s = new CorrespondenciaService(_t.Db);
-        _dir = new DirectorioService(_t.Db);
+        _s = new CorrespondenciaService(_t.Db, _t.Admin);
+        _dir = new DirectorioService(_t.Db, _t.Admin);
         _apto = _dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre B - 1102" });
         _ana = _dir.GuardarContacto(new Contact
         {

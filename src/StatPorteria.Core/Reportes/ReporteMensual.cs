@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Directorio;
+using StatPorteria.Core.Usuarios;
 using StatPorteria.Core.Visitas;
 
 namespace StatPorteria.Core.Reportes;
@@ -28,8 +29,10 @@ public sealed class ReporteMensual
         Mes = mes;
     }
 
-    public static ReporteMensual Generar(BaseDeDatos db, int anio, int mes, bool incluirPruebas)
+    /// <summary>Solo un administrador puede generar (descargar) reportes.</summary>
+    public static ReporteMensual Generar(BaseDeDatos db, Usuario usuario, int anio, int mes, bool incluirPruebas)
     {
+        usuario.ExigirAdministrador();
         if (mes is < 1 or > 12 || anio is < 2000 or > 2100)
             throw new ValidationException("Elige un mes válido.");
 
@@ -44,10 +47,12 @@ public sealed class ReporteMensual
         using (var cmd = Sql.Command(c, null,
             """
             SELECT v.id, v.given_names, v.family_names, v.doc_mask, p.kind, p.label, ct.full_name, v.authorized_by,
-                   v.plate, v.entered_at, v.exited_at, v.is_test
+                   v.plate, v.entered_at, v.exited_at, v.is_test, ue.username, us.username
             FROM visits v
             JOIN places p ON p.id = v.place_id
             LEFT JOIN contacts ct ON ct.id = v.contact_id
+            LEFT JOIN users ue ON ue.id = v.created_by
+            LEFT JOIN users us ON us.id = v.exited_by
             WHERE (v.is_test = 0 OR $t = 1)
               AND ((v.entered_at >= $a AND v.entered_at < $b) OR (v.exited_at >= $a AND v.exited_at < $b))
             ORDER BY v.entered_at, v.id
@@ -70,6 +75,8 @@ public sealed class ReporteMensual
                     ingreso,
                     salida,
                     salida is null ? "Dentro" : "Salió",
+                    rd.NullableString(12),
+                    salida is null ? null : rd.NullableString(13),
                     rd.GetBoolean(11) ? "Prueba" : "Operación",
                 ]);
             }
@@ -80,9 +87,11 @@ public sealed class ReporteMensual
             SELECT e.id, p.kind, p.label, e.addressee, e.sender, e.description, e.guide, e.received_at,
                    (SELECT n.notified_at FROM parcel_notices n WHERE n.parcel_id = e.id AND n.notified_at < $b ORDER BY n.id DESC LIMIT 1),
                    (SELECT n.channel     FROM parcel_notices n WHERE n.parcel_id = e.id AND n.notified_at < $b ORDER BY n.id DESC LIMIT 1),
-                   e.delivered_at, e.delivered_to, e.is_test
+                   e.delivered_at, e.delivered_to, e.is_test, ur.username, ud.username
             FROM parcels e
             JOIN places p ON p.id = e.place_id
+            LEFT JOIN users ur ON ur.id = e.received_by
+            LEFT JOIN users ud ON ud.id = e.delivered_by
             WHERE (e.is_test = 0 OR $t = 1)
               AND ((e.received_at >= $a AND e.received_at < $b)
                    OR (e.delivered_at >= $a AND e.delivered_at < $b)
@@ -109,10 +118,14 @@ public sealed class ReporteMensual
                     entrega,
                     entrega is null ? null : rd.NullableString(11),
                     entrega is null ? "Pendiente" : "Entregado",
+                    rd.NullableString(13),
+                    entrega is null ? null : rd.NullableString(14),
                     rd.GetBoolean(12) ? "Prueba" : "Operación",
                 ]);
             }
         }
+        UsuariosService.Auditar(c, null, usuario.Id, "Reporte mensual generado",
+            $"{anio:0000}-{mes:00}{(incluirPruebas ? " con pruebas" : "")}");
         return r;
     }
 
@@ -132,12 +145,13 @@ public sealed class ReporteMensual
         using var wb = new XLWorkbook();
         Hoja(wb, "Visitantes",
             ["N.º visita", "Visitante", "Cédula enmascarada", "Destino", "Persona visitada", "Autorizó", "Placa",
-             "Ingreso", "Salida", "Estado al corte", "Clase de registro"],
-            [12, 32, 22, 26, 28, 28, 14, 18, 18, 16, 18], _visitas);
+             "Ingreso", "Salida", "Estado al corte", "Usuario ingreso", "Usuario salida", "Clase de registro"],
+            [12, 32, 22, 26, 28, 28, 14, 18, 18, 16, 18, 18, 18], _visitas);
         Hoja(wb, "Correspondencia",
             ["N.º envío", "Destino", "Destinatario", "Remitente", "Descripción", "Guía", "Recepción", "Último aviso",
-             "Canal de aviso", "Entrega", "Recibió", "Estado al corte", "Clase de registro"],
-            [12, 26, 28, 24, 34, 20, 18, 18, 15, 18, 28, 16, 18], _envios);
+             "Canal de aviso", "Entrega", "Recibió", "Estado al corte", "Usuario recepción", "Usuario entrega",
+             "Clase de registro"],
+            [12, 26, 28, 24, 34, 20, 18, 18, 15, 18, 28, 16, 18, 18, 18], _envios);
 
         // Se guarda primero en un archivo temporal para no dejar un Excel a medias.
         var full = Path.GetFullPath(path);

@@ -23,10 +23,10 @@ public class ReportesRespaldoTests : IDisposable
 
     public ReportesRespaldoTests()
     {
-        _dir = new DirectorioService(_t.Db);
-        _vis = new VisitasService(_t.Db);
-        _cor = new CorrespondenciaService(_t.Db);
-        _resp = new Respaldos(_t.Db);
+        _dir = new DirectorioService(_t.Db, _t.Admin);
+        _vis = new VisitasService(_t.Db, _t.Admin);
+        _cor = new CorrespondenciaService(_t.Db, _t.Admin);
+        _resp = new Respaldos(_t.Db, _t.Admin);
         _apto = _dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "301" });
         _ana = _dir.GuardarContacto(new Contact
         {
@@ -58,13 +58,13 @@ public class ReportesRespaldoTests : IDisposable
         _cor.ConfirmarAviso(e.Id, CanalAviso.WhatsApp);
 
         var hoy = DateTime.Now;
-        var r = ReporteMensual.Generar(_t.Db, hoy.Year, hoy.Month, incluirPruebas: false);
+        var r = ReporteMensual.Generar(_t.Db, _t.Admin, hoy.Year, hoy.Month, incluirPruebas: false);
         Assert.Equal(1, r.Visitas);
         Assert.Equal(1, r.Envios);
-        Assert.Equal(2, ReporteMensual.Generar(_t.Db, hoy.Year, hoy.Month, incluirPruebas: true).Visitas);
+        Assert.Equal(2, ReporteMensual.Generar(_t.Db, _t.Admin, hoy.Year, hoy.Month, incluirPruebas: true).Visitas);
 
         var mesPasado = hoy.AddMonths(-1);
-        Assert.Equal(0, ReporteMensual.Generar(_t.Db, mesPasado.Year, mesPasado.Month, false).Visitas);
+        Assert.Equal(0, ReporteMensual.Generar(_t.Db, _t.Admin, mesPasado.Year, mesPasado.Month, false).Visitas);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class ReportesRespaldoTests : IDisposable
         Envio();
         var hoy = DateTime.Now;
         var path = _t.File("reporte.xlsx");
-        ReporteMensual.Generar(_t.Db, hoy.Year, hoy.Month, false).Guardar(path);
+        ReporteMensual.Generar(_t.Db, _t.Admin, hoy.Year, hoy.Month, false).Guardar(path);
 
         using var wb = new XLWorkbook(path);
         var vis = wb.Worksheet("Visitantes");
@@ -90,7 +90,7 @@ public class ReportesRespaldoTests : IDisposable
 
     [Fact]
     public void Reporte_requiere_xlsx() =>
-        Assert.Throws<ValidationException>(() => ReporteMensual.Generar(_t.Db, 2026, 1, false).Guardar(_t.File("x.csv")));
+        Assert.Throws<ValidationException>(() => ReporteMensual.Generar(_t.Db, _t.Admin, 2026, 1, false).Guardar(_t.File("x.csv")));
 
     // ---------- Cifrado ----------
 
@@ -154,7 +154,7 @@ public class ReportesRespaldoTests : IDisposable
         var claveDatos = _resp.Restaurar(copia, "porteria2026", clave);
         Assert.Equal(_t.Clave, claveDatos); // la clave de datos viaja en la copia
 
-        var vis = new VisitasService(_t.Reabrir(claveDatos));
+        var vis = new VisitasService(_t.Reabrir(claveDatos), _t.Admin);
         var lista = vis.Listar(new FiltroVisitas());
         Assert.Equal(v.Id, Assert.Single(lista).Id);
         Assert.True(lista[0].Dentro);

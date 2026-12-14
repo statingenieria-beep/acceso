@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Directorio;
+using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.Core.Visitas;
 
@@ -9,10 +10,12 @@ namespace StatPorteria.Core.Visitas;
 public sealed class VisitasService
 {
     private readonly BaseDeDatos _db;
+    private readonly Usuario _usuario;
 
-    public VisitasService(BaseDeDatos db)
+    public VisitasService(BaseDeDatos db, Usuario usuario)
     {
         _db = db;
+        _usuario = usuario;
         Fotos = new FotoStore(Path.GetDirectoryName(db.Path)!, db.Cifrador);
     }
 
@@ -105,13 +108,13 @@ public sealed class VisitasService
             var id = (long)Sql.Scalar(c, tx,
                 """
                 INSERT INTO visits(visitor_id, document, doc_mask, doc_enc, given_names, family_names, name_key, place_id,
-                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at)
-                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at) RETURNING id
+                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at, created_by)
+                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at, $u) RETURNING id
                 """,
                 ("$v", visitorId), ("$d", huella), ("$m", mascara), ("$e", cifrado), ("$g", nombres), ("$f", apellidos),
                 ("$k", TextKeys.Key(nombres + " " + apellidos)), ("$p", place.Id), ("$c", contact?.Id),
                 ("$a", autorizo), ("$ha", n.AutorizoVisitado), ("$pl", placa), ("$ph", foto), ("$t", n.EsPrueba),
-                ("$at", ahora.ToString("O")))!;
+                ("$at", ahora.ToString("O")), ("$u", _usuario.Id))!;
 
             tx.Commit();
             return Leer(c, null, "v.id = $id", 1, ("$id", id)).Single();
@@ -126,8 +129,8 @@ public sealed class VisitasService
     public Visita RegistrarSalida(long visitId)
     {
         using var c = _db.Abrir();
-        var n = Sql.Exec(c, null, "UPDATE visits SET exited_at = $now WHERE id = $id AND exited_at IS NULL",
-            ("$now", DateTime.UtcNow.ToString("O")), ("$id", visitId));
+        var n = Sql.Exec(c, null, "UPDATE visits SET exited_at = $now, exited_by = $u WHERE id = $id AND exited_at IS NULL",
+            ("$now", DateTime.UtcNow.ToString("O")), ("$u", _usuario.Id), ("$id", visitId));
         if (n == 0) throw new ValidationException("La visita seleccionada ya no está activa.");
         return Leer(c, null, "v.id = $id", 1, ("$id", visitId)).Single();
     }
@@ -165,6 +168,7 @@ public sealed class VisitasService
     /// <summary>Elimina un registro marcado como prueba (y su foto). Los registros reales no se eliminan.</summary>
     public void EliminarPrueba(long visitId)
     {
+        _usuario.ExigirAdministrador();
         using var c = _db.Abrir();
         using var tx = c.BeginTransaction();
         var v = Leer(c, tx, "v.id = $id", 1, ("$id", visitId)).SingleOrDefault()
@@ -172,6 +176,7 @@ public sealed class VisitasService
         if (!v.EsPrueba)
             throw new ValidationException("Solo se pueden eliminar registros identificados como prueba.");
         Sql.Exec(c, tx, "DELETE FROM visits WHERE id = $id", ("$id", visitId));
+        UsuariosService.Auditar(c, tx, _usuario.Id, "Visita de prueba eliminada", v.NombreCompleto);
         tx.Commit();
         Fotos.Borrar(v.Foto);
     }
@@ -183,10 +188,13 @@ public sealed class VisitasService
     {
         var sql = """
             SELECT v.id, v.doc_mask, v.given_names, v.family_names, v.place_id, p.kind, p.label, v.contact_id,
-                   ct.full_name, v.authorized_by, v.host_authorized, v.plate, v.photo, v.is_test, v.entered_at, v.exited_at
+                   ct.full_name, v.authorized_by, v.host_authorized, v.plate, v.photo, v.is_test, v.entered_at, v.exited_at,
+                   ue.username, us.username
             FROM visits v
             JOIN places p ON p.id = v.place_id
             LEFT JOIN contacts ct ON ct.id = v.contact_id
+            LEFT JOIN users ue ON ue.id = v.created_by
+            LEFT JOIN users us ON us.id = v.exited_by
             """ + (where is null ? "" : " WHERE " + where) + " ORDER BY v.entered_at DESC, v.id DESC LIMIT $limit";
         using var cmd = Sql.Command(c, tx, sql, [.. args, ("$limit", Math.Clamp(limit, 1, 5000))]);
         using var r = cmd.ExecuteReader();
@@ -210,6 +218,8 @@ public sealed class VisitasService
                 EsPrueba = r.GetBoolean(13),
                 Ingreso = Sql.Utc(r.GetString(14)),
                 Salida = r.IsDBNull(15) ? null : Sql.Utc(r.GetString(15)),
+                RegistroIngreso = r.NullableString(16),
+                RegistroSalida = r.NullableString(17),
             });
         }
         return list;
