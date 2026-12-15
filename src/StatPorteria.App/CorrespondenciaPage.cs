@@ -8,8 +8,7 @@ namespace StatPorteria.App;
 /// <summary>Pestaña Correspondencia: recepción a la izquierda, envíos a la derecha.</summary>
 internal sealed class CorrespondenciaPage : UserControl
 {
-    private sealed record Fila(string Destino, string Destinatario, string Remitente, string Descripcion, string Guia,
-        string Recibido, string Aviso, string Entrega, string Estado, string Usuario, Envio Envio);
+    private sealed record Fila(string Para, string Envio_, string Recibido, string Estado, Envio Envio);
 
     private readonly CorrespondenciaService _service;
     private readonly DirectorioService _directorio;
@@ -117,16 +116,11 @@ internal sealed class CorrespondenciaPage : UserControl
     {
         var panel = Ui.Tarjeta(new Padding(16, 14, 16, 14));
         panel.Dock = DockStyle.Fill;
-        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 150);
-        Ui.AddColumn(_grid, nameof(Fila.Destinatario), "Destinatario", 160);
-        Ui.AddColumn(_grid, nameof(Fila.Remitente), "Remitente", 120);
-        Ui.AddColumn(_grid, nameof(Fila.Descripcion), "Descripción", 140);
-        Ui.AddColumn(_grid, nameof(Fila.Guia), "Guía", 70);
-        Ui.AddColumn(_grid, nameof(Fila.Recibido), "Recepción", 120);
-        Ui.AddColumn(_grid, nameof(Fila.Aviso), "Aviso", 90);
-        Ui.AddColumn(_grid, nameof(Fila.Entrega), "Entrega", 140);
-        Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 60);
-        Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
+        Ui.DosLineas(_grid);
+        Ui.AddColumn(_grid, nameof(Fila.Para), "Para", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Envio_), "Qué llegó", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Recibido), "Recibido", 80);
+        Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 120);
 
         var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
@@ -184,12 +178,16 @@ internal sealed class CorrespondenciaPage : UserControl
     {
         var envios = _service.Listar(new FiltroEnvios { Texto = _buscar.Text, SoloPendientes = _soloPendientes.Checked });
         _grid.DataSource = envios.Select(e => new Fila(
-            e.Destino, e.Destinatario, e.Remitente ?? "", e.Descripcion + (e.EsPrueba ? " (prueba)" : ""), e.Guia ?? "",
-            Hora(e.Recibido),
-            e.UltimoAviso is { } a ? $"{e.CanalUltimoAviso} {Hora(a)}" + (e.Avisos > 1 ? $" ({e.Avisos})" : "") : "Sin aviso",
-            e.Entregado is { } d ? $"{e.EntregadoA}, {Hora(d)}" : "",
-            e.Estado,
-            e.EntregadoPor is { } ud && ud != e.RecibidoPor ? $"{e.RecibidoPor} / {ud}" : e.RecibidoPor ?? "", e)).ToList();
+            $"{e.Destino}\n{e.Destinatario}",
+            $"{e.Descripcion}{(e.EsPrueba ? " (prueba)" : "")}\n" +
+                string.Join(" · ", new[] { e.Remitente, e.Guia is { Length: > 0 } g ? "guía " + g : null }.Where(x => !string.IsNullOrEmpty(x))),
+            $"{Ui.Cuando(e.Recibido)}\n" + (e.RecibidoPor is { } rp ? "por " + rp : ""),
+            e.Entregado is { } d
+                ? $"Entregado {Ui.Cuando(d)}\na {e.EntregadoA}" + (e.EntregadoPor is { } ep ? $" · por {ep}" : "")
+                : e.UltimoAviso is { } a
+                    ? $"Avisado por {e.CanalUltimoAviso}\n{Ui.Cuando(a)}" + (e.Avisos > 1 ? $" · {e.Avisos} avisos" : "")
+                    : "Pendiente\nsin aviso",
+            e)).ToList();
         _conteo.Text = envios.Count == 0
             ? (_soloPendientes.Checked ? "Sin entregas pendientes" : "Sin coincidencias")
             : $"{envios.Count} envíos" + (envios.Count >= 300 ? " (los más recientes)" : "");

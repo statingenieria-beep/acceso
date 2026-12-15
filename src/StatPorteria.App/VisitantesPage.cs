@@ -10,8 +10,7 @@ namespace StatPorteria.App;
 /// <summary>Pestaña Visitantes: formulario de ingreso a la izquierda, lista de visitas a la derecha.</summary>
 internal sealed class VisitantesPage : UserControl
 {
-    private sealed record Fila(long Id, string Visitante, string Cedula, string Destino, string Visitado, string Autorizo,
-        string Placa, string Ingreso, string Salida, string Estado, string Usuario, Visita Visita);
+    private sealed record Fila(string Visitante, string Destino, string Horario, string Autorizacion, Visita Visita);
 
     private readonly VisitasService _visitas;
     private readonly DirectorioService _directorio;
@@ -182,16 +181,11 @@ internal sealed class VisitantesPage : UserControl
         tarjeta.Dock = DockStyle.Fill;
         var panel = tarjeta;
 
-        Ui.AddColumn(_grid, nameof(Fila.Visitante), "Visitante", 170);
-        Ui.AddColumn(_grid, nameof(Fila.Cedula), "Cédula", 70);
-        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 150);
-        Ui.AddColumn(_grid, nameof(Fila.Visitado), "Persona visitada", 160);
-        Ui.AddColumn(_grid, nameof(Fila.Autorizo), "Autorizó", 140);
-        Ui.AddColumn(_grid, nameof(Fila.Placa), "Placa", 55);
-        Ui.AddColumn(_grid, nameof(Fila.Ingreso), "Ingreso", 120);
-        Ui.AddColumn(_grid, nameof(Fila.Salida), "Salida", 120);
-        Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 55);
-        Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
+        Ui.DosLineas(_grid);
+        Ui.AddColumn(_grid, nameof(Fila.Visitante), "Visitante", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Horario), "Ingreso y salida", 90);
+        Ui.AddColumn(_grid, nameof(Fila.Autorizacion), "Autorización", 110);
 
         var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
@@ -258,10 +252,12 @@ internal sealed class VisitantesPage : UserControl
             return;
 
         _grid.DataSource = visitas.Select(v => new Fila(
-            v.Id, v.NombreCompleto + (v.EsPrueba ? " (prueba)" : ""), v.DocumentoEnmascarado, v.Destino, v.Visitado ?? "",
-            v.Autorizo, v.Placa ?? "", Hora(v.Ingreso), v.Salida is { } s ? Hora(s) : "",
-            v.Dentro ? "Dentro" : "Salió",
-            v.RegistroSalida is { } us && us != v.RegistroIngreso ? $"{v.RegistroIngreso} / {us}" : v.RegistroIngreso ?? "", v)).ToList();
+            $"{v.NombreCompleto}{(v.EsPrueba ? " (prueba)" : "")}\n" +
+                string.Join(" · ", new[] { v.DocumentoEnmascarado, v.Placa is { Length: > 0 } pl ? "placa " + pl : null }.Where(x => !string.IsNullOrEmpty(x))),
+            $"{v.Destino}\n" + (v.Visitado is { Length: > 0 } vis ? "Visita a " + vis : "Sin persona indicada"),
+            v.Dentro ? $"Dentro\nentró {Ui.Cuando(v.Ingreso)}" : $"Salió {Ui.Cuando(v.Salida!.Value)}\nentró {Ui.Cuando(v.Ingreso)}",
+            $"{v.Autorizo}\n" + (v.RegistroIngreso is { } ri ? "registró " + ri + (v.RegistroSalida is { } rs && rs != ri ? ", salida " + rs : "") : ""),
+            v)).ToList();
 
         _conteo.Text = visitas.Count == 0
             ? (_soloDentro.Checked ? "Nadie dentro" : "Sin coincidencias")

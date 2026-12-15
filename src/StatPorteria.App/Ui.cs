@@ -197,9 +197,50 @@ internal static class Ui
             FillWeight = weight,
             SortMode = DataGridViewColumnSortMode.NotSortable,
             // El título siempre se lee completo; si no caben, aparece la barra para desplazarse a los lados.
-            // El peso sirve también de ancho mínimo aproximado, para que nombres y destinos no queden recortados.
-            MinimumWidth = Math.Max(TextRenderer.MeasureText(header, Bold).Width + Px(24), Px((int)weight)),
+            MinimumWidth = TextRenderer.MeasureText(header, Bold).Width + Px(24),
         });
+    }
+
+    /// <summary>
+    /// Tabla de dos líneas por fila: pocas columnas que agrupan la información, para leerlo todo sin desplazarse
+    /// a los lados. La primera línea va en negrita y la segunda en gris.
+    /// </summary>
+    public static void DosLineas(DataGridView g)
+    {
+        g.RowTemplate.Height = Px(58);
+        g.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        g.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+        g.ScrollBars = ScrollBars.Vertical;
+        g.CellPainting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.Value is not string texto || e.Graphics is null) return;
+            e.PaintBackground(e.CellBounds, (e.State & DataGridViewElementStates.Selected) != 0);
+            var partes = texto.Split('\n', 2);
+            var x = e.CellBounds.X + Px(8);
+            var ancho = e.CellBounds.Width - Px(12);
+            var alto = e.CellBounds.Height;
+            var color = e.CellStyle?.ForeColor ?? Texto;
+            const TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            if (partes.Length == 1)
+            {
+                TextRenderer.DrawText(e.Graphics, partes[0], Base, new Rectangle(x, e.CellBounds.Y, ancho, alto), color, f | TextFormatFlags.VerticalCenter);
+            }
+            else
+            {
+                var mitad = e.CellBounds.Y + alto / 2;
+                TextRenderer.DrawText(e.Graphics, partes[0], Bold, new Rectangle(x, mitad - Px(22), ancho, Px(22)), color, f | TextFormatFlags.Bottom);
+                TextRenderer.DrawText(e.Graphics, partes[1], Pequena, new Rectangle(x, mitad + Px(1), ancho, Px(20)),
+                    color == Texto ? Gris : color, f | TextFormatFlags.Top);
+            }
+            e.Handled = true;
+        };
+    }
+
+    /// <summary>Hora corta: solo la hora si es de hoy; si no, día y mes.</summary>
+    public static string Cuando(DateTime utc)
+    {
+        var l = utc.ToLocalTime();
+        return l.Date == DateTime.Today ? l.ToString("HH:mm") : l.Date == DateTime.Today.AddDays(-1) ? "ayer " + l.ToString("HH:mm") : l.ToString("dd/MM HH:mm");
     }
 
     /// <summary>Ejecuta una acción y muestra los errores de validación sin cerrar la app.</summary>
