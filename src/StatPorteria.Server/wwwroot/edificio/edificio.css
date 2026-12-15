@@ -1,0 +1,15 @@
+.contadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.contadores .tarjeta strong { display: block; font-size: 30px; color: var(--navy); margin-top: 4px; }
+.filtros { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.filtros input[type=search] { flex: 1 1 280px; width: auto; }
+label.check { display: inline-flex; gap: 6px; align-items: center; margin: 0; color: var(--texto); font-size: 14px; }
+label.check input { width: auto; }
+.filas { list-style: none; margin: 0; padding: 0; }
+.filas li { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 16px; padding: 12px 4px; border-top: 1px solid var(--linea); }
+.filas li div strong { display: block; }
+.filas li div span { display: block; color: var(--gris); font-size: 13px; }
+.filas li.prueba strong { color: #B45309; }
+.etiqueta { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; background: var(--linea); color: var(--gris); }
+.etiqueta.verde { background: #E3F4E8; color: var(--verde); }
+.etiqueta.ambar { background: #FDEFD9; color: #8A4B08; }
+.peq { font-size: 13px; margin-top: 12px; }
