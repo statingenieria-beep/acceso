@@ -50,8 +50,8 @@ Container Manager → **Proyecto → stat-porteria → Contenedor** → clic en 
 
 1. Importa el nuevo `stat-porteria-servidor.tar` (Paso 2). Si pregunta si reemplaza la imagen existente, acepta.
 2. **Proyecto → stat-porteria → Detener**.
-3. Con el proyecto seleccionado: **Acción → Compilar** (en algunas versiones dice **Construir** o **Build**).
-   Así los contenedores se vuelven a crear con la imagen nueva. Los datos se conservan (están en los volúmenes).
+3. Con el proyecto seleccionado: **Acción → Limpiar** y luego **Iniciar**. Limpiar quita solo los contenedores; al
+   iniciar se crean de nuevo con la imagen nueva. Los datos se conservan (están en los volúmenes).
 4. Revisa `http://IP-DEL-NAS:8090/salud`: debe mostrar la versión nueva (por ejemplo `"version":"1.1.0"`).
 
 ## Copias de seguridad
