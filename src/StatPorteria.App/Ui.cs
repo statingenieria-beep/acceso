@@ -126,7 +126,7 @@ internal static class Ui
         circulo.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            e.Graphics.Clear(circulo.Parent?.BackColor ?? Color.White);
+            e.Graphics.Clear(FondoVisible(circulo.Parent));
             using var br = new SolidBrush(Blue);
             e.Graphics.FillEllipse(br, 0, 0, circulo.Width - 1, circulo.Height - 1);
             TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, circulo.ClientRectangle, Color.White,
@@ -135,6 +135,14 @@ internal static class Ui
         f.Controls.Add(circulo);
         f.Controls.Add(new Label { Text = titulo, Font = H2, ForeColor = Navy, AutoSize = true, Margin = new Padding(0, 3, 0, 0) });
         return f;
+    }
+
+    /// <summary>Color del primer contenedor que no sea transparente (borrar con Transparent pinta negro).</summary>
+    private static Color FondoVisible(Control? c)
+    {
+        for (; c is not null; c = c.Parent)
+            if (c.BackColor.A == 255) return c.BackColor;
+        return Color.White;
     }
 
     public static Label Etiqueta(string text, int top = 8) =>
@@ -189,7 +197,8 @@ internal static class Ui
             FillWeight = weight,
             SortMode = DataGridViewColumnSortMode.NotSortable,
             // El título siempre se lee completo; si no caben, aparece la barra para desplazarse a los lados.
-            MinimumWidth = TextRenderer.MeasureText(header, Bold).Width + Px(24),
+            // El peso sirve también de ancho mínimo aproximado, para que nombres y destinos no queden recortados.
+            MinimumWidth = Math.Max(TextRenderer.MeasureText(header, Bold).Width + Px(24), Px((int)weight)),
         });
     }
 

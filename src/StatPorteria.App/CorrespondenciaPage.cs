@@ -117,14 +117,14 @@ internal sealed class CorrespondenciaPage : UserControl
     {
         var panel = Ui.Tarjeta(new Padding(16, 14, 16, 14));
         panel.Dock = DockStyle.Fill;
-        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 110);
-        Ui.AddColumn(_grid, nameof(Fila.Destinatario), "Destinatario", 110);
-        Ui.AddColumn(_grid, nameof(Fila.Remitente), "Remitente", 90);
-        Ui.AddColumn(_grid, nameof(Fila.Descripcion), "Descripción", 100);
+        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 150);
+        Ui.AddColumn(_grid, nameof(Fila.Destinatario), "Destinatario", 160);
+        Ui.AddColumn(_grid, nameof(Fila.Remitente), "Remitente", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Descripcion), "Descripción", 140);
         Ui.AddColumn(_grid, nameof(Fila.Guia), "Guía", 70);
-        Ui.AddColumn(_grid, nameof(Fila.Recibido), "Recepción", 75);
+        Ui.AddColumn(_grid, nameof(Fila.Recibido), "Recepción", 120);
         Ui.AddColumn(_grid, nameof(Fila.Aviso), "Aviso", 90);
-        Ui.AddColumn(_grid, nameof(Fila.Entrega), "Entrega", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Entrega), "Entrega", 140);
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 60);
         Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 

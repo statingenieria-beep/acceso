@@ -182,14 +182,14 @@ internal sealed class VisitantesPage : UserControl
         tarjeta.Dock = DockStyle.Fill;
         var panel = tarjeta;
 
-        Ui.AddColumn(_grid, nameof(Fila.Visitante), "Visitante", 130);
+        Ui.AddColumn(_grid, nameof(Fila.Visitante), "Visitante", 170);
         Ui.AddColumn(_grid, nameof(Fila.Cedula), "Cédula", 70);
-        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 110);
-        Ui.AddColumn(_grid, nameof(Fila.Visitado), "Persona visitada", 100);
-        Ui.AddColumn(_grid, nameof(Fila.Autorizo), "Autorizó", 90);
+        Ui.AddColumn(_grid, nameof(Fila.Destino), "Destino", 150);
+        Ui.AddColumn(_grid, nameof(Fila.Visitado), "Persona visitada", 160);
+        Ui.AddColumn(_grid, nameof(Fila.Autorizo), "Autorizó", 140);
         Ui.AddColumn(_grid, nameof(Fila.Placa), "Placa", 55);
-        Ui.AddColumn(_grid, nameof(Fila.Ingreso), "Ingreso", 75);
-        Ui.AddColumn(_grid, nameof(Fila.Salida), "Salida", 75);
+        Ui.AddColumn(_grid, nameof(Fila.Ingreso), "Ingreso", 120);
+        Ui.AddColumn(_grid, nameof(Fila.Salida), "Salida", 120);
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 55);
         Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 
