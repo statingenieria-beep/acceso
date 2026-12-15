@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STAT Portería · Mi edificio</title>
+<link rel="stylesheet" href="/estilos.css">
+<link rel="stylesheet" href="edificio.css">
+<script src="edificio.js" defer></script>
+</head>
+<body>
+<header class="barra">
+  <div class="marca"><span class="logo">ST</span><div><strong id="nombre-edificio">STAT Portería</strong><small id="sync">Panel del administrador</small></div></div>
+  <div id="sesion" hidden><span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button></div>
+</header>
+
+<main>
+  <section id="vista-login" class="tarjeta login" hidden>
+    <h1>Mi edificio</h1>
+    <p class="gris">Entra con tu usuario y contraseña de administrador del programa de portería.</p>
+    <form id="form-login">
+      <label for="l-usuario">Usuario</label>
+      <input id="l-usuario" autocomplete="username" required maxlength="60">
+      <label for="l-clave">Contraseña</label>
+      <input id="l-clave" type="password" autocomplete="current-password" required maxlength="200">
+      <button type="submit">Entrar</button>
+      <p class="error" id="l-error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="vista-panel" hidden>
+    <div class="contadores">
+      <div class="tarjeta"><span class="gris">Visitantes dentro</span><strong id="c-dentro">–</strong></div>
+      <div class="tarjeta"><span class="gris">Ingresos hoy</span><strong id="c-hoy">–</strong></div>
+      <div class="tarjeta"><span class="gris">Paquetes por entregar</span><strong id="c-pend">–</strong></div>
+    </div>
+
+    <nav class="pestanas" aria-label="Secciones">
+      <button data-p="visitas" class="activa">Visitantes</button>
+      <button data-p="correspondencia">Correspondencia</button>
+      <button data-p="directorio">Directorio</button>
+      <button data-p="reportes">Reporte mensual</button>
+    </nav>
+    <p class="error" id="error-general" role="alert"></p>
+
+    <div id="p-visitas" class="tarjeta">
+      <div class="filtros">
+        <input id="v-texto" type="search" placeholder="Buscar por nombre, destino o placa" maxlength="100">
+        <label class="check"><input id="v-dentro" type="checkbox"> Solo dentro ahora</label>
+        <span id="v-conteo" class="gris"></span>
+      </div>
+      <ul id="v-lista" class="filas"></ul>
+    </div>
+
+    <div id="p-correspondencia" class="tarjeta" hidden>
+      <div class="filtros">
+        <input id="e-texto" type="search" placeholder="Buscar por destino, destinatario, remitente o guía" maxlength="100">
+        <label class="check"><input id="e-pend" type="checkbox"> Solo por entregar</label>
+        <span id="e-conteo" class="gris"></span>
+      </div>
+      <ul id="e-lista" class="filas"></ul>
+    </div>
+
+    <div id="p-directorio" class="tarjeta" hidden>
+      <div class="filtros"><input id="d-texto" type="search" placeholder="Buscar apartamento, oficina o persona" maxlength="100"><span id="d-conteo" class="gris"></span></div>
+      <ul id="d-lista" class="filas"></ul>
+      <p class="gris peq">Para cambiar el directorio usa por ahora el programa de portería; pronto se podrá editar aquí.</p>
+    </div>
+
+    <div id="p-reportes" class="tarjeta" hidden>
+      <h2>Reporte mensual en Excel</h2>
+      <p class="gris">Visitantes y correspondencia del mes, igual al que descarga el programa. Las cédulas van enmascaradas.</p>
+      <form id="form-reporte" class="fila">
+        <label>Mes <input id="r-mes" type="month" required></label>
+        <label class="check"><input id="r-pruebas" type="checkbox"> Incluir registros de prueba</label>
+        <button type="submit">Descargar Excel</button>
+      </form>
+    </div>
+  </section>
+</main>
+</body>
+</html>

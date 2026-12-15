@@ -36,6 +36,16 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
 - El servidor guarda cada registro como JSON en `datos_edificio` por edificio y puesto, y responde con la licencia
   renovada. Con licencia suspendida o vencida rechaza el envío (403) y entrega la licencia actual.
 
+### Panel web del administrador del edificio (`/edificio/`)
+
+- Entra con el mismo usuario y contraseña de administrador del programa (la huella PBKDF2 llega por la
+  sincronización). Los vigilantes no entran; un usuario que debe cambiar su contraseña primero lo hace en el programa.
+  Bloqueo de 5 minutos tras 5 intentos fallidos. La sesión se corta si el usuario deja de ser administrador, se
+  desactiva el puesto o se suspende/vence la licencia.
+- Muestra contadores, visitantes, correspondencia y directorio, y descarga el reporte mensual en Excel.
+- `PorteriaVirtual` arma en el servidor una copia SQLite de solo lectura con los datos sincronizados del puesto y
+  usa la misma lógica del núcleo (listas, búsquedas y `ReporteMensual`); se rehace cuando llegan cambios.
+
 ## Tecnología
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).

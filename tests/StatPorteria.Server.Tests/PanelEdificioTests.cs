@@ -1,0 +1,163 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using StatPorteria.Core.Correspondencia;
+using StatPorteria.Core.Datos;
+using StatPorteria.Core.Directorio;
+using StatPorteria.Core.Sincronizacion;
+using StatPorteria.Core.Usuarios;
+using StatPorteria.Core.Visitas;
+
+namespace StatPorteria.Server.Tests;
+
+/// <summary>Panel web del administrador del edificio, con datos que llegan de un programa de portería real.</summary>
+[Collection(ColeccionServidor.Nombre)]
+public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "stat-panel-" + Guid.NewGuid().ToString("N"));
+    private readonly string _admin = "adm" + Guid.NewGuid().ToString("N")[..8];
+    private readonly string _vigilante = "vig" + Guid.NewGuid().ToString("N")[..8];
+    private const string Clave = "Clave-Admin-1";
+
+    private sealed record EdificioDto(Guid Id);
+    private sealed record LicenciaDto(Guid Id);
+    private sealed record CreadaDto(LicenciaDto Licencia, string Codigo);
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+    }
+
+    /// <summary>Edificio con licencia, PC activado con un admin, un vigilante, una visita y un paquete, ya sincronizado.</summary>
+    private async Task<(HttpClient Op, Guid Licencia)> PreparadoAsync()
+    {
+        var op = await f.OperadorAsync();
+        var e = await (await op.PostAsJsonAsync("/api/edificios", new { nombre = "Panel " + Guid.NewGuid().ToString("N")[..8] }))
+            .Content.ReadFromJsonAsync<EdificioDto>();
+        var lic = await (await op.PostAsJsonAsync($"/api/edificios/{e!.Id}/licencias",
+            new { puestos = 1, vence = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd") })).Content.ReadFromJsonAsync<CreadaDto>();
+
+        var db = new BaseDeDatos(Path.Combine(_dir, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var usuarios = new UsuariosService(db) { Iteraciones = 10_000 };
+        var admin = usuarios.CrearPrimerAdministrador(_admin, "Ana Administradora", Clave);
+        usuarios.Crear(admin, _vigilante, "Victor Vigilante", Rol.Vigilante, "temporal1");
+        var dir = new DirectorioService(db, admin);
+        var apto = dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre 1 - 101" });
+        var ana = dir.GuardarContacto(new Contact { PlaceId = apto.Id, Kind = ContactKind.Residente, FullName = "Luisa Gómez", Phone = "3001234567", WhatsAppOptIn = true });
+        new VisitasService(db, admin).RegistrarIngreso(new NuevoIngreso
+        {
+            Documento = "1.020.304.050", Nombres = "Carlos", Apellidos = "Rojas", PlaceId = apto.Id, ContactId = ana.Id,
+            AutorizoVisitado = true, ConVehiculo = true, Placa = "ABC123",
+        });
+        new CorrespondenciaService(db, admin).Recibir(new NuevaCorrespondencia { PlaceId = apto.Id, ContactId = ana.Id, Descripcion = "Caja", Remitente = "Servientrega" });
+
+        var sync = new SincronizacionService(db);
+        await sync.ActivarAsync(admin, "http://localhost", lic!.Codigo, "Portería", _ => new ServidorHttp(f.Cliente()));
+        Assert.Null((await sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        return (op, lic.Licencia.Id);
+    }
+
+    private async Task<HttpClient> EntrarAsync(string usuario, string clave = Clave)
+    {
+        var c = f.Cliente();
+        var r = await c.PostAsJsonAsync("/api/edificio/sesion", new { usuario, clave });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        c.DefaultRequestHeaders.Add("X-Stat", "1");
+        return c;
+    }
+
+    private async Task<string> ErrorAsync(string usuario, string clave)
+    {
+        var r = await f.Cliente().PostAsJsonAsync("/api/edificio/sesion", new { usuario, clave });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!;
+    }
+
+    [Fact]
+    public async Task El_administrador_ve_su_edificio_y_descarga_el_reporte()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin.ToUpperInvariant()); // sin distinguir mayúsculas
+
+        var yo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
+        Assert.Equal("Ana Administradora", yo.GetProperty("nombre").GetString());
+
+        var resumen = await c.GetFromJsonAsync<JsonElement>("/api/edificio/resumen");
+        Assert.Equal(1, resumen.GetProperty("dentro").GetInt32());
+        Assert.Equal(1, resumen.GetProperty("pendientes").GetInt32());
+
+        var visitas = await c.GetFromJsonAsync<JsonElement>("/api/edificio/visitas?dentro=true");
+        var v = Assert.Single(visitas.EnumerateArray());
+        Assert.Equal("Carlos Rojas", v.GetProperty("visitante").GetString());
+        Assert.Equal("••••••4050", v.GetProperty("cedula").GetString());
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/visitas?texto=abc123")).GetArrayLength());
+
+        var envios = await c.GetFromJsonAsync<JsonElement>("/api/edificio/correspondencia?pendientes=true");
+        Assert.Equal("Luisa Gómez", Assert.Single(envios.EnumerateArray()).GetProperty("destinatario").GetString());
+
+        var dir = await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio");
+        Assert.Equal("Luisa Gómez", dir[0].GetProperty("contactos")[0].GetProperty("nombre").GetString());
+
+        var hoy = DateTime.Now;
+        var reporte = await c.GetAsync($"/api/edificio/reporte?anio={hoy.Year}&mes={hoy.Month}");
+        Assert.Equal(HttpStatusCode.OK, reporte.StatusCode);
+        var bytes = await reporte.Content.ReadAsByteArrayAsync();
+        Assert.Equal((byte)'P', bytes[0]); // xlsx = zip
+        Assert.Equal((byte)'K', bytes[1]);
+    }
+
+    [Fact]
+    public async Task Vigilantes_y_claves_malas_no_entran()
+    {
+        await PreparadoAsync();
+        Assert.Equal("Usuario o contraseña incorrectos.", await ErrorAsync(_admin, "mala"));
+        Assert.Equal("Usuario o contraseña incorrectos.", await ErrorAsync("nadie-" + _admin, Clave));
+        Assert.Contains("solo para administradores", await ErrorAsync(_vigilante, "temporal1"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await f.Cliente().GetAsync("/api/edificio/visitas")).StatusCode);
+        // El panel de STAT no se abre con la sesión del edificio, ni al revés.
+        var c = await EntrarAsync(_admin);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificios")).StatusCode);
+        var op = await f.OperadorAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await op.GetAsync("/api/edificio/yo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Bloquea_tras_cinco_intentos_fallidos()
+    {
+        await PreparadoAsync();
+        for (var i = 0; i < 5; i++) await ErrorAsync(_admin, "mala" + i);
+        Assert.Contains("Demasiados intentos", await ErrorAsync(_admin, Clave));
+    }
+
+    [Fact]
+    public async Task Suspender_la_licencia_corta_el_acceso_web()
+    {
+        var (op, licencia) = await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/edificio/yo")).StatusCode);
+        (await op.PostAsync($"/api/licencias/{licencia}/suspender", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificio/yo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cerrar_sesion_exige_cabecera_y_borra_la_sesion()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        var sinCabecera = new HttpRequestMessage(HttpMethod.Delete, "/api/edificio/sesion");
+        c.DefaultRequestHeaders.Remove("X-Stat");
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.SendAsync(sinCabecera)).StatusCode);
+        c.DefaultRequestHeaders.Add("X-Stat", "1");
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync("/api/edificio/sesion")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificio/yo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task La_pagina_del_edificio_se_sirve()
+    {
+        var r = await f.Cliente().GetAsync("/edificio/");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("Mi edificio", await r.Content.ReadAsStringAsync());
+    }
+}

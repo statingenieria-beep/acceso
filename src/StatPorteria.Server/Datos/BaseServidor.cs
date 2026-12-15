@@ -103,6 +103,25 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
         CREATE INDEX ix_datos_edificio_tabla ON datos_edificio (edificio_id, tabla) WHERE NOT borrado;
         ALTER TABLE puestos ADD COLUMN ultima_sync timestamptz;
         """,
+
+        // 3: panel web del administrador de cada edificio (entra con su usuario del programa de portería).
+        """
+        CREATE TABLE sesiones_edificio (
+            token_hash    bytea PRIMARY KEY,
+            edificio_id   uuid   NOT NULL REFERENCES edificios(id),
+            puesto_id     uuid   NOT NULL REFERENCES puestos(id),
+            usuario_local bigint NOT NULL,
+            creada        timestamptz NOT NULL DEFAULT now(),
+            expira        timestamptz NOT NULL
+        );
+        CREATE INDEX ix_sesiones_edificio_expira ON sesiones_edificio (expira);
+
+        CREATE TABLE intentos_web (
+            clave           text PRIMARY KEY,
+            intentos        int NOT NULL DEFAULT 0,
+            bloqueado_hasta timestamptz
+        );
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

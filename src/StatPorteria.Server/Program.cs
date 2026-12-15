@@ -5,6 +5,7 @@ using Npgsql;
 using StatPorteria.Core.Common;
 using StatPorteria.Server.Api;
 using StatPorteria.Server.Datos;
+using StatPorteria.Server.Edificio;
 using StatPorteria.Server.Licencias;
 using StatPorteria.Server.Seguridad;
 using StatPorteria.Server.Sincronizacion;
@@ -36,6 +37,8 @@ builder.Services.AddSingleton(operadores);
 builder.Services.AddSingleton(firma);
 builder.Services.AddSingleton<LicenciasService>();
 builder.Services.AddSingleton<SyncService>();
+builder.Services.AddSingleton<AdminsEdificio>();
+builder.Services.AddSingleton<PorteriaVirtual>();
 // Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
@@ -81,6 +84,7 @@ app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapApi();
+app.MapApiEdificio();
 
 app.Run();
 
