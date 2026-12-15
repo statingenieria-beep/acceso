@@ -70,6 +70,7 @@ internal sealed class CamaraDialog : Form
         Shown += async (_, _) => await BuscarCamaras();
         _camaras.SelectedIndexChanged += async (_, _) => await Iniciar();
         FormClosing += async (_, _) => await Detener();
+        Ui.Escalar(this);
     }
 
     private async Task BuscarCamaras()

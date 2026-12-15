@@ -27,6 +27,27 @@ internal static class Ui
     public static readonly Font Numero = new("Segoe UI Semibold", 24f);
     public static readonly Font Pequena = new("Segoe UI", 9.5f);
 
+    /// <summary>
+    /// Escalado de Windows (1 = 100 %, 1,25 = 125 %…). Las pantallas se arman en píxeles de 96 ppp y luego se
+    /// escalan con <see cref="Escalar"/>; las letras ya crecen solas con el escalado.
+    /// </summary>
+    public static float Escala { get; private set; } = 1f;
+
+    public static void IniciarEscala()
+    {
+        using var g = Graphics.FromHwnd(IntPtr.Zero);
+        Escala = Math.Clamp(g.DpiX / 96f, 1f, 4f);
+    }
+
+    /// <summary>Convierte píxeles de diseño (96 ppp) a píxeles reales de la pantalla.</summary>
+    public static int Px(int valor) => (int)Math.Round(valor * Escala);
+
+    /// <summary>Escala tamaños, posiciones, márgenes y rellenos de un control y sus hijos.</summary>
+    public static void Escalar(Control control)
+    {
+        if (Math.Abs(Escala - 1f) > 0.01f) control.Scale(new SizeF(Escala, Escala));
+    }
+
     public enum Estilo { Secundario, Primario, Exito, Oscuro }
 
     public static Button Button(string text, EventHandler onClick, bool primary = false) =>
@@ -105,15 +126,23 @@ internal static class Ui
         circulo.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            e.Graphics.Clear(circulo.Parent?.BackColor ?? Color.White);
+            e.Graphics.Clear(FondoVisible(circulo.Parent));
             using var br = new SolidBrush(Blue);
-            e.Graphics.FillEllipse(br, 0, 0, 27, 27);
-            TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, new Rectangle(0, 0, 28, 28), Color.White,
+            e.Graphics.FillEllipse(br, 0, 0, circulo.Width - 1, circulo.Height - 1);
+            TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, circulo.ClientRectangle, Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
         f.Controls.Add(circulo);
         f.Controls.Add(new Label { Text = titulo, Font = H2, ForeColor = Navy, AutoSize = true, Margin = new Padding(0, 3, 0, 0) });
         return f;
+    }
+
+    /// <summary>Color del primer contenedor que no sea transparente (borrar con Transparent pinta negro).</summary>
+    private static Color FondoVisible(Control? c)
+    {
+        for (; c is not null; c = c.Parent)
+            if (c.BackColor.A == 255) return c.BackColor;
+        return Color.White;
     }
 
     public static Label Etiqueta(string text, int top = 8) =>
@@ -139,10 +168,10 @@ internal static class Ui
             CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-            ColumnHeadersHeight = 38,
+            ColumnHeadersHeight = Px(38),
             GridColor = Linea,
         };
-        g.RowTemplate.Height = 38;
+        g.RowTemplate.Height = Px(38);
         g.ColumnHeadersDefaultCellStyle.BackColor = Fondo;
         g.ColumnHeadersDefaultCellStyle.ForeColor = Gris;
         g.ColumnHeadersDefaultCellStyle.Font = Bold;
@@ -167,7 +196,51 @@ internal static class Ui
             HeaderText = header,
             FillWeight = weight,
             SortMode = DataGridViewColumnSortMode.NotSortable,
+            // El título siempre se lee completo; si no caben, aparece la barra para desplazarse a los lados.
+            MinimumWidth = TextRenderer.MeasureText(header, Bold).Width + Px(24),
         });
+    }
+
+    /// <summary>
+    /// Tabla de dos líneas por fila: pocas columnas que agrupan la información, para leerlo todo sin desplazarse
+    /// a los lados. La primera línea va en negrita y la segunda en gris.
+    /// </summary>
+    public static void DosLineas(DataGridView g)
+    {
+        g.RowTemplate.Height = Px(58);
+        g.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        g.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+        g.ScrollBars = ScrollBars.Vertical;
+        g.CellPainting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.Value is not string texto || e.Graphics is null) return;
+            e.PaintBackground(e.CellBounds, (e.State & DataGridViewElementStates.Selected) != 0);
+            var partes = texto.Split('\n', 2);
+            var x = e.CellBounds.X + Px(8);
+            var ancho = e.CellBounds.Width - Px(12);
+            var alto = e.CellBounds.Height;
+            var color = e.CellStyle?.ForeColor ?? Texto;
+            const TextFormatFlags f = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            if (partes.Length == 1)
+            {
+                TextRenderer.DrawText(e.Graphics, partes[0], Base, new Rectangle(x, e.CellBounds.Y, ancho, alto), color, f | TextFormatFlags.VerticalCenter);
+            }
+            else
+            {
+                var mitad = e.CellBounds.Y + alto / 2;
+                TextRenderer.DrawText(e.Graphics, partes[0], Bold, new Rectangle(x, mitad - Px(22), ancho, Px(22)), color, f | TextFormatFlags.Bottom);
+                TextRenderer.DrawText(e.Graphics, partes[1], Pequena, new Rectangle(x, mitad + Px(1), ancho, Px(20)),
+                    color == Texto ? Gris : color, f | TextFormatFlags.Top);
+            }
+            e.Handled = true;
+        };
+    }
+
+    /// <summary>Hora corta: solo la hora si es de hoy; si no, día y mes.</summary>
+    public static string Cuando(DateTime utc)
+    {
+        var l = utc.ToLocalTime();
+        return l.Date == DateTime.Today ? l.ToString("HH:mm") : l.Date == DateTime.Today.AddDays(-1) ? "ayer " + l.ToString("HH:mm") : l.ToString("dd/MM HH:mm");
     }
 
     /// <summary>Ejecuta una acción y muestra los errores de validación sin cerrar la app.</summary>

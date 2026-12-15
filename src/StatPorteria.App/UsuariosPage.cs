@@ -65,7 +65,8 @@ internal sealed class UsuariosPage : UserControl
         Controls.Add(split);
         Load += (_, _) =>
         {
-            split.SplitterDistance = Math.Max(150, Height / 2);
+            // Después de acomodar la pantalla (al cargar todavía puede no tener su tamaño final).
+            BeginInvoke(() => { if (split.Height > Ui.Px(300)) split.SplitterDistance = split.Height / 2; });
             Refrescar();
         };
     }

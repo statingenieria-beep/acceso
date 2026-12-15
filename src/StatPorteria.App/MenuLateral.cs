@@ -25,6 +25,16 @@ internal sealed class OpcionMenu : Control
         AccessibleName = texto;
     }
 
+    private bool _compacto;
+
+    /// <summary>Menú recogido: solo el ícono, centrado (el nombre aparece al pasar el mouse).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Compacto
+    {
+        get => _compacto;
+        set { _compacto = value; Invalidate(); }
+    }
+
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool Seleccionada
     {
@@ -51,7 +61,7 @@ internal sealed class OpcionMenu : Control
         var fondo = _seleccionada ? Color.White : _encima ? Hover : Ui.Navy;
         var color = _seleccionada ? Ui.Navy : Color.White;
         var r = new Rectangle(0, 3, Width - 1, Height - 7);
-        using (var path = Redondeado(r, 10))
+        using (var path = Redondeado(r, Ui.Px(10)))
         using (var br = new SolidBrush(fondo))
             g.FillPath(br, path);
         if (Focused && !_seleccionada)
@@ -59,9 +69,15 @@ internal sealed class OpcionMenu : Control
             using var pen = new Pen(Ui.MenuTexto) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
             g.DrawRectangle(pen, 2, 4, Width - 5, Height - 10);
         }
-        TextRenderer.DrawText(g, Icono, Iconos, new Rectangle(14, 3, 26, Height - 6), color,
+        if (_compacto)
+        {
+            TextRenderer.DrawText(g, Icono, Iconos, new Rectangle(0, 3, Width, Height - 6), color,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+        TextRenderer.DrawText(g, Icono, Iconos, new Rectangle(Ui.Px(14), 3, Ui.Px(26), Height - 6), color,
             TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
-        TextRenderer.DrawText(g, Text, _seleccionada ? Ui.Bold : Ui.Base, new Rectangle(50, 3, Width - 54, Height - 6), color,
+        TextRenderer.DrawText(g, Text, _seleccionada ? Ui.Bold : Ui.Base, new Rectangle(Ui.Px(50), 3, Width - Ui.Px(54), Height - 6), color,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
     }
 
