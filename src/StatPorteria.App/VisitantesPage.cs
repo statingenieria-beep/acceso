@@ -18,7 +18,7 @@ internal sealed class VisitantesPage : UserControl
 
     // Formulario
     private readonly TextBox _cedula = new() { Width = 200, MaxLength = 20, PlaceholderText = "Escribe o escanea" };
-    private readonly Label _cedulaInfo = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Color.DimGray };
+    private readonly Label _cedulaInfo = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Ui.Gris };
     private readonly TextBox _nombres = new() { Width = 360, MaxLength = ReglasVisita.MaxNames };
     private readonly TextBox _apellidos = new() { Width = 360, MaxLength = ReglasVisita.MaxNames };
     private readonly ComboBox _destino = new()
@@ -33,7 +33,7 @@ internal sealed class VisitantesPage : UserControl
     private readonly CheckBox _vehiculo = new() { Text = "Llega con vehículo", AutoSize = true };
     private readonly TextBox _placa = new() { Width = 140, MaxLength = 10, CharacterCasing = CharacterCasing.Upper, Enabled = false, PlaceholderText = "Placa" };
     private readonly PictureBox _foto = new() { Size = new Size(120, 90), SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Pale };
-    private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Color.DimGray };
+    private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Ui.Gris };
     private byte[]? _fotoJpg;
 
     // Lista
@@ -41,7 +41,7 @@ internal sealed class VisitantesPage : UserControl
     private readonly TextBox _buscarCedula = new() { Width = 130, PlaceholderText = "Cédula exacta" };
     private readonly CheckBox _soloDentro = new() { Text = "Solo visitantes dentro", AutoSize = true, Checked = true, Margin = new Padding(12, 6, 0, 0) };
     private readonly DataGridView _grid = Ui.Grid();
-    private readonly Label _conteo = new() { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(12, 6, 0, 0) };
+    private readonly Label _conteo = new() { AutoSize = true, ForeColor = Ui.Gris, Margin = new Padding(12, 6, 0, 0) };
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 250 };
 
     public event EventHandler? Cambio;
@@ -53,10 +53,10 @@ internal sealed class VisitantesPage : UserControl
         _usuario = usuario;
         _visitas = new VisitasService(db, usuario);
         _directorio = new DirectorioService(db, usuario);
-        BackColor = Color.White;
-        Padding = new Padding(12);
+        BackColor = Ui.Fondo;
+        Padding = new Padding(24, 20, 24, 20);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, BackColor = Ui.Fondo, SplitterWidth = 12 };
         split.Panel1.Controls.Add(Formulario());
         split.Panel2.Controls.Add(Lista());
         Controls.Add(split);
@@ -80,13 +80,13 @@ internal sealed class VisitantesPage : UserControl
         _grid.CellFormatting += (_, e) =>
         {
             if (e.RowIndex >= 0 && _grid.Rows[e.RowIndex].DataBoundItem is Fila { Visita.EsPrueba: true })
-                e.CellStyle!.ForeColor = Color.DarkGoldenrod;
+                e.CellStyle!.ForeColor = Ui.Ambar;
         };
 
         Load += (_, _) =>
         {
             // Se fija aquí porque antes de mostrarse el control aún no tiene su tamaño final.
-            split.SplitterDistance = Math.Min(420, Math.Max(split.Width / 3, 380));
+            split.SplitterDistance = AnchoTarjeta + 32;
             Refrescar();
             _cedula.Focus();
         };
@@ -97,66 +97,88 @@ internal sealed class VisitantesPage : UserControl
         var p = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-            Padding = new Padding(4, 0, 12, 12),
+            Padding = new Padding(0, 0, 12, 12), BackColor = Ui.Fondo,
         };
-        p.Controls.Add(new Label { Text = "NUEVO INGRESO", Font = Ui.Bold, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 8) });
+        p.Controls.Add(new Label { Text = "Registrar ingreso", Font = Ui.H1, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
+        p.Controls.Add(new Label
+        {
+            Text = "Tres pasos: quién es, a dónde va y quién autoriza.", AutoSize = true, ForeColor = Ui.Gris,
+            Margin = new Padding(0, 0, 0, 12),
+        });
 
-        p.Controls.Add(Etiqueta("Cédula (opcional) · Enter para consultar"));
-        var fila = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        var fila = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, BackColor = Color.White };
+        _cedula.Width = 250;
+        _cedula.Margin = new Padding(0, 6, 8, 0);
         fila.Controls.Add(_cedula);
-        fila.Controls.Add(Ui.Button("Consultar", (_, _) => ConsultarCedula()));
-        p.Controls.Add(fila);
-        p.Controls.Add(_cedulaInfo);
+        var consultar = Ui.Button("Consultar", (_, _) => ConsultarCedula());
+        consultar.Margin = Padding.Empty;
+        fila.Controls.Add(consultar);
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Paso(1, "¿Quién es?"),
+            Ui.Etiqueta("Cédula (opcional) · Enter para consultar", 0), fila, _cedulaInfo,
+            Ui.Etiqueta("Nombres *"), _nombres,
+            Ui.Etiqueta("Apellidos (obligatorio con cédula)"), _apellidos));
 
-        p.Controls.Add(Etiqueta("Nombres *"));
-        p.Controls.Add(_nombres);
-        p.Controls.Add(Etiqueta("Apellidos (obligatorio con cédula)"));
-        p.Controls.Add(_apellidos);
-        p.Controls.Add(Etiqueta("Destino *"));
-        p.Controls.Add(_destino);
-        p.Controls.Add(Etiqueta("Persona visitada"));
-        p.Controls.Add(_visitado);
-        var wa = Ui.Button("Pedir autorización por WhatsApp", (_, _) => PedirAutorizacion());
-        wa.Margin = new Padding(0, 6, 0, 0);
-        p.Controls.Add(wa);
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Paso(2, "¿A dónde va?"),
+            Ui.Etiqueta("Apartamento u oficina * (escribe para buscar)", 0), _destino,
+            Ui.Etiqueta("Persona que visita"), _visitado));
 
-        p.Controls.Add(Etiqueta("Autorización *"));
-        p.Controls.Add(_autorizoVisitado);
-        p.Controls.Add(_autorizador);
+        var wa = Ui.Boton("Pedir autorización por WhatsApp", (_, _) => PedirAutorizacion());
+        wa.ForeColor = Ui.Verde;
+        wa.Margin = new Padding(0, 0, 0, 8);
+        _autorizoVisitado.Margin = new Padding(0, 0, 0, 4);
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Paso(3, "¿Quién autoriza?"),
+            wa, _autorizoVisitado,
+            Ui.Etiqueta("Si no fue la persona visitada, ¿quién autorizó?", 4), _autorizador));
 
-        p.Controls.Add(Etiqueta("Vehículo"));
-        var veh = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        var veh = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, BackColor = Color.White };
+        _vehiculo.Margin = new Padding(0, 6, 8, 0);
         veh.Controls.Add(_vehiculo);
         veh.Controls.Add(_placa);
-        p.Controls.Add(veh);
-
-        p.Controls.Add(Etiqueta("Foto (opcional)"));
-        var foto = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        var foto = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 4, 0, 0), BackColor = Color.White };
         foto.Controls.Add(_foto);
-        var fotoBtns = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(8, 0, 0, 0) };
-        fotoBtns.Controls.Add(Ui.Button("Tomar foto", (_, _) => TomarFoto(), primary: true));
+        var fotoBtns = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(10, 0, 0, 0), BackColor = Color.White };
+        var tomar = Ui.Boton("Tomar foto", (_, _) => TomarFoto(), Ui.Estilo.Primario);
+        tomar.Margin = new Padding(0, 0, 0, 6);
+        fotoBtns.Controls.Add(tomar);
         var cargar = Ui.Button("Cargar archivo", (_, _) => CargarFoto());
-        cargar.Margin = new Padding(0, 6, 0, 0);
+        cargar.Margin = new Padding(0, 0, 0, 6);
         fotoBtns.Controls.Add(cargar);
         var quitar = Ui.Button("Quitar foto", (_, _) => QuitarFoto());
-        quitar.Margin = new Padding(0, 6, 0, 0);
+        quitar.Margin = Padding.Empty;
         fotoBtns.Controls.Add(quitar);
         foto.Controls.Add(fotoBtns);
-        p.Controls.Add(foto);
-
         _prueba.Margin = new Padding(0, 10, 0, 0);
-        p.Controls.Add(_prueba);
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            new Label { Text = "Opcional", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 6) },
+            veh, Ui.Etiqueta("Foto"), foto, _prueba));
 
-        var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 14, 0, 0) };
-        acciones.Controls.Add(Ui.Button("Registrar ingreso (Ctrl+Enter)", (_, _) => Registrar(), primary: true));
-        acciones.Controls.Add(Ui.Button("Limpiar", (_, _) => Limpiar()));
+        var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0), BackColor = Ui.Fondo };
+        acciones.Controls.Add(Ui.Boton("Registrar ingreso", (_, _) => Registrar(), Ui.Estilo.Exito, 48));
+        acciones.Controls.Add(Ui.Boton("Limpiar", (_, _) => Limpiar(), Ui.Estilo.Secundario, 48));
         p.Controls.Add(acciones);
+        p.Controls.Add(new Label { Text = "Atajo: Ctrl + Enter registra el ingreso", AutoSize = true, ForeColor = Ui.Gris, Font = Ui.Pequena, Margin = new Padding(0, 6, 0, 0) });
         return p;
+    }
+
+    private const int AnchoTarjeta = 400;
+
+    /// <summary>Abre un ingreso nuevo desde Inicio, consultando la cédula si viene escaneada.</summary>
+    public void NuevoIngreso(string? cedula)
+    {
+        Limpiar();
+        if (string.IsNullOrWhiteSpace(cedula)) return;
+        _cedula.Text = cedula;
+        ConsultarCedula();
     }
 
     private Control Lista()
     {
-        var panel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
+        var tarjeta = Ui.Tarjeta(new Padding(16, 14, 16, 14));
+        tarjeta.Dock = DockStyle.Fill;
+        var panel = tarjeta;
 
         Ui.AddColumn(_grid, nameof(Fila.Visitante), "Visitante", 130);
         Ui.AddColumn(_grid, nameof(Fila.Cedula), "Cédula", 70);
@@ -169,14 +191,15 @@ internal sealed class VisitantesPage : UserControl
         Ui.AddColumn(_grid, nameof(Fila.Estado), "Estado", 55);
         Ui.AddColumn(_grid, nameof(Fila.Usuario), "Registró", 70);
 
-        var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
+        var filtros = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         filtros.Controls.Add(new Label { Text = "Buscar:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
         filtros.Controls.Add(_buscar);
         filtros.Controls.Add(_buscarCedula);
         filtros.Controls.Add(_soloDentro);
         filtros.Controls.Add(_conteo);
 
-        var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
+        var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
+        acciones.Controls.Add(new Label { Text = "Historial de visitas", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
         acciones.Controls.Add(Ui.Button("Registrar salida", (_, _) => RegistrarSalida(), primary: true));
         acciones.Controls.Add(Ui.Button("Ver foto", (_, _) => VerFoto()));
         if (_usuario.EsAdministrador)
@@ -188,7 +211,6 @@ internal sealed class VisitantesPage : UserControl
         return panel;
     }
 
-    private static Label Etiqueta(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
 
     // ---------- Datos ----------
 
@@ -261,7 +283,7 @@ internal sealed class VisitantesPage : UserControl
         _cedula.Text = c.Documento;
         if (c.IngresoActivo is { } activo)
         {
-            _cedulaInfo.ForeColor = Color.Firebrick;
+            _cedulaInfo.ForeColor = Color.FromArgb(0xB4, 0x23, 0x18);
             _cedulaInfo.Text = $"{activo.NombreCompleto} ya está dentro desde {Hora(activo.Ingreso)} ({activo.Destino}). Registra su salida antes de un nuevo ingreso.";
             _soloDentro.Checked = true;
             _buscarCedula.Text = c.Documento;
@@ -272,13 +294,13 @@ internal sealed class VisitantesPage : UserControl
         {
             _nombres.Text = c.Nombres;
             _apellidos.Text = c.Apellidos;
-            _cedulaInfo.ForeColor = Color.SeaGreen;
+            _cedulaInfo.ForeColor = Ui.Verde;
             _cedulaInfo.Text = "Visitante conocido. Confirma el destino y quién autorizó.";
             _destino.Focus();
         }
         else
         {
-            _cedulaInfo.ForeColor = Color.DimGray;
+            _cedulaInfo.ForeColor = Ui.Gris;
             _cedulaInfo.Text = "Cédula sin registro previo. Escribe los nombres y apellidos.";
             _nombres.Focus();
         }
@@ -368,7 +390,7 @@ internal sealed class VisitantesPage : UserControl
         Limpiar();
         _buscarCedula.Text = "";
         Recargar();
-        _cedulaInfo.ForeColor = Color.SeaGreen;
+        _cedulaInfo.ForeColor = Ui.Verde;
         _cedulaInfo.Text = $"Ingreso registrado: {v.NombreCompleto} a {v.Destino}, {Hora(v.Ingreso)}.";
     }
 

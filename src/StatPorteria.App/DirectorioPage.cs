@@ -33,7 +33,7 @@ internal sealed class DirectorioPage : UserControl
     {
         _service = new DirectorioService(db, usuario);
         _importador = new ImportadorDirectorio(db, usuario);
-        Padding = new Padding(12);
+        Padding = new Padding(24, 20, 24, 20);
         BackColor = Color.White;
 
         Ui.AddColumn(_gridDestinos, nameof(FilaDestino.Tipo), "Tipo", 60);

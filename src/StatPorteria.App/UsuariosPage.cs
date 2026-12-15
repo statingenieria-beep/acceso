@@ -20,7 +20,7 @@ internal sealed class UsuariosPage : UserControl
         _usuarios = usuarios;
         _actor = actor;
         BackColor = Color.White;
-        Padding = new Padding(12);
+        Padding = new Padding(24, 20, 24, 20);
 
         Ui.AddColumn(_grid, nameof(Fila.Usuario), "Usuario", 70);
         Ui.AddColumn(_grid, nameof(Fila.Nombre), "Nombre", 130);

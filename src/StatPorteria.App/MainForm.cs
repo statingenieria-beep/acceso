@@ -4,9 +4,13 @@ using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.App;
 
+/// <summary>Ventana principal: menú lateral a la izquierda y la pantalla elegida a la derecha.</summary>
 internal sealed class MainForm : Form
 {
     private readonly BaseDeDatos _db;
+    private readonly Panel _contenido = new() { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
+    private readonly Panel _opciones = new() { Dock = DockStyle.Fill, BackColor = Ui.Navy };
+    private readonly List<(OpcionMenu Opcion, Control Pagina, Action Refrescar)> _paginas = [];
 
     /// <summary>true cuando el usuario pidió cerrar sesión (volver a la pantalla de entrada).</summary>
     public bool CerrarSesion { get; private set; }
@@ -16,122 +20,99 @@ internal sealed class MainForm : Form
         _db = db;
         Text = "STAT Portería";
         Font = Ui.Base;
-        MinimumSize = new Size(1000, 640);
-        Size = new Size(1200, 760);
+        MinimumSize = new Size(1100, 680);
+        Size = new Size(1366, 800);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.White;
+        BackColor = Ui.Fondo;
+        KeyPreview = true;
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Ui.Navy, Padding = new Padding(20, 0, 20, 0) };
-        header.Controls.Add(new Label
-        {
-            Text = "STAT Portería",
-            Font = Ui.Title,
-            ForeColor = Color.White,
-            AutoSize = true,
-            Location = new Point(20, 8),
-        });
-        header.Controls.Add(new Label
-        {
-            Text = "Control de visitantes y correspondencia",
-            ForeColor = Color.FromArgb(0xC8, 0xD6, 0xE5),
-            AutoSize = true,
-            Location = new Point(22, 38),
-        });
+        // ---------- Pantallas ----------
+        var inicio = new InicioPage(db, usuario) { Dock = DockStyle.Fill };
+        var visitantes = new VisitantesPage(db, usuario) { Dock = DockStyle.Fill };
+        var correspondencia = new CorrespondenciaPage(db, usuario) { Dock = DockStyle.Fill };
 
-        var contadores = new Label
+        // Glifos de Segoe MDL2 Assets.
+        var opInicio = Agregar("", "Inicio", inicio, inicio.Refrescar);
+        var opVisitantes = Agregar("", "Visitantes", visitantes, visitantes.Refrescar);
+        var opCorrespondencia = Agregar("", "Correspondencia", correspondencia, correspondencia.Refrescar);
+        // El vigilante no ve el directorio, los reportes/copias ni los usuarios; el núcleo también lo impide.
+        if (usuario.EsAdministrador)
         {
-            AutoSize = true,
-            Font = Ui.Bold,
-            ForeColor = Color.White,
-        };
-        header.Controls.Add(contadores);
-
-        var sesion = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Ui.Navy };
-        sesion.Controls.Add(new Label
-        {
-            Text = $"{usuario.Nombre} · {(usuario.EsAdministrador ? "Administrador" : "Vigilante")}",
-            AutoSize = true, ForeColor = Color.White, Margin = new Padding(0, 0, 12, 0),
-        });
-        LinkLabel Enlace(string texto, Action accion)
-        {
-            var l = new LinkLabel
-            {
-                Text = texto, AutoSize = true, LinkColor = Color.FromArgb(0xC8, 0xD6, 0xE5),
-                ActiveLinkColor = Color.White, Margin = new Padding(0, 0, 12, 0),
-            };
-            l.LinkClicked += (_, _) => accion();
-            return l;
+            Agregar("", "Directorio", new DirectorioPage(db, usuario) { Dock = DockStyle.Fill }, () => { });
+            var reportes = new ReportesPage(db, usuario, ObtenerClave) { Dock = DockStyle.Fill };
+            Agregar("", "Reportes y copias", reportes, reportes.Refrescar);
+            var cuentas = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
+            Agregar("", "Usuarios", cuentas, cuentas.Refrescar);
         }
-        sesion.Controls.Add(Enlace("Cambiar mi contraseña", () =>
+
+        inicio.NuevoIngreso += cedula => { Mostrar(opVisitantes); visitantes.NuevoIngreso(cedula); };
+        inicio.NuevaRecepcion += () => { Mostrar(opCorrespondencia); correspondencia.NuevaRecepcion(); };
+
+        // ---------- Menú lateral ----------
+        var menu = new Panel { Dock = DockStyle.Left, Width = 236, BackColor = Ui.Navy, Padding = new Padding(14, 18, 14, 16) };
+
+        var marca = new Panel { Dock = DockStyle.Top, Height = 66, BackColor = Ui.Navy };
+        var logo = new Label
+        {
+            Text = "ST", Size = new Size(38, 38), Location = new Point(4, 6), TextAlign = ContentAlignment.MiddleCenter,
+            BackColor = Color.White, ForeColor = Ui.Navy, Font = Ui.Bold,
+        };
+        marca.Controls.Add(logo);
+        marca.Controls.Add(new Label { Text = "STAT Portería", Font = Ui.H2, ForeColor = Color.White, AutoSize = true, Location = new Point(50, 4) });
+        marca.Controls.Add(new Label { Text = "Visitantes y correspondencia", Font = Ui.Pequena, ForeColor = Ui.MenuTexto, AutoSize = true, Location = new Point(51, 28) });
+
+        var pie = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = Ui.Navy, Padding = new Padding(6, 12, 0, 0) };
+        pie.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Color.FromArgb(0x2E, 0x56, 0x82));
+            e.Graphics.DrawLine(pen, 0, 0, pie.Width, 0);
+        };
+        var datos = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Ui.Navy };
+        datos.Controls.Add(new Label { Text = usuario.Nombre, AutoSize = true, MaximumSize = new Size(200, 0), Font = Ui.Bold, ForeColor = Color.White, Margin = Padding.Empty });
+        datos.Controls.Add(new Label
+        {
+            Text = usuario.EsAdministrador ? "Administrador" : "Vigilante / portería",
+            AutoSize = true, Font = Ui.Pequena, ForeColor = Ui.MenuTexto, Margin = new Padding(0, 2, 0, 8),
+        });
+        datos.Controls.Add(Enlace("Cambiar mi contraseña", () =>
         {
             using var dlg = new CambiarContrasenaDialog(usuarios, usuario, obligatorio: false);
             dlg.ShowDialog(this);
         }));
-        sesion.Controls.Add(Enlace("Cerrar sesión", () =>
+        datos.Controls.Add(Enlace("Cerrar sesión", () =>
         {
             usuarios.Auditar(usuario, "Cierre de sesión");
             CerrarSesion = true;
             Close();
         }));
-        header.Controls.Add(sesion);
+        pie.Controls.Add(datos);
 
-        void Ubicar()
-        {
-            sesion.Location = new Point(header.Width - sesion.Width - 12, 8);
-            contadores.Location = new Point(header.Width - contadores.Width - 24, 36);
-        }
-        sesion.Resize += (_, _) => Ubicar();
-        header.Resize += (_, _) => Ubicar();
+        // Dock=Top apila al revés: se agregan del último al primero.
+        for (var i = _paginas.Count - 1; i >= 0; i--) _opciones.Controls.Add(_paginas[i].Opcion);
+        menu.Controls.Add(_opciones);
+        menu.Controls.Add(pie);
+        menu.Controls.Add(marca);
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(16, 6) };
-        var visitantesPage = new VisitantesPage(db, usuario) { Dock = DockStyle.Fill };
-        var correspondenciaPage = new CorrespondenciaPage(db, usuario) { Dock = DockStyle.Fill };
-        void Contar()
-        {
-            contadores.Text = $"VISITANTES DENTRO: {visitantesPage.ContarDentro()}     " +
-                              $"ENTREGAS PENDIENTES: {correspondenciaPage.ContarPendientes()}";
-            Ubicar();
-        }
-        visitantesPage.Cambio += (_, _) => Contar();
-        correspondenciaPage.Cambio += (_, _) => Contar();
-        Load += (_, _) => Contar();
+        // ---------- Barra de estado ----------
+        var status = new StatusStrip { BackColor = Color.White, SizingGrip = false };
+        status.Items.Add(new ToolStripStatusLabel("Modo local · Datos en " + db.Path) { ForeColor = Ui.Gris });
+        var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Gris };
+        status.Items.Add(estadoCopia);
 
-        var visitantes = new TabPage("Visitantes");
-        visitantes.Controls.Add(visitantesPage);
-        tabs.TabPages.Add(visitantes);
-        var correspondencia = new TabPage("Correspondencia");
-        correspondencia.Controls.Add(correspondenciaPage);
-        tabs.TabPages.Add(correspondencia);
-        // El vigilante no ve el directorio, los reportes/copias ni los usuarios; el núcleo también lo impide.
-        TabPage? reportes = null, usuariosTab = null;
-        ReportesPage? reportesPage = null;
-        UsuariosPage? usuariosPage = null;
-        if (usuario.EsAdministrador)
+        Controls.Add(_contenido);
+        Controls.Add(menu);
+        Controls.Add(status);
+
+        // Atajos: F1 Inicio, F2 Visitantes, F3 Correspondencia.
+        KeyDown += (_, e) =>
         {
-            var directorio = new TabPage("Directorio");
-            directorio.Controls.Add(new DirectorioPage(db, usuario) { Dock = DockStyle.Fill });
-            tabs.TabPages.Add(directorio);
-            reportesPage = new ReportesPage(db, usuario, ObtenerClave) { Dock = DockStyle.Fill };
-            reportes = new TabPage("Reportes y copias");
-            reportes.Controls.Add(reportesPage);
-            tabs.TabPages.Add(reportes);
-            usuariosPage = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
-            usuariosTab = new TabPage("Usuarios");
-            usuariosTab.Controls.Add(usuariosPage);
-            tabs.TabPages.Add(usuariosTab);
-        }
-        tabs.SelectedIndexChanged += (_, _) =>
-        {
-            if (tabs.SelectedTab == visitantes) visitantesPage.Refrescar();
-            else if (tabs.SelectedTab == correspondencia) correspondenciaPage.Refrescar();
-            else if (tabs.SelectedTab == reportes) reportesPage!.Refrescar();
-            else if (tabs.SelectedTab == usuariosTab) usuariosPage!.Refrescar();
+            var destino = e.KeyCode switch { Keys.F1 => opInicio, Keys.F2 => opVisitantes, Keys.F3 => opCorrespondencia, _ => null };
+            if (destino is null) return;
+            e.Handled = true;
+            Mostrar(destino);
         };
 
-        var status = new StatusStrip();
-        status.Items.Add(new ToolStripStatusLabel("Modo local · Datos en " + db.Path));
-        var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight };
-        status.Items.Add(estadoCopia);
+        Load += (_, _) => Mostrar(opInicio);
 
         // Copia automática del día, en segundo plano para no demorar el inicio.
         Shown += async (_, _) =>
@@ -148,10 +129,46 @@ internal sealed class MainForm : Form
                 estadoCopia.Text = "No se pudo crear la copia automática: " + ex.Message;
             }
         };
+    }
 
-        Controls.Add(tabs);
-        Controls.Add(header);
-        Controls.Add(status);
+    private OpcionMenu Agregar(string icono, string texto, Control pagina, Action refrescar)
+    {
+        var op = new OpcionMenu(icono, texto);
+        op.Click += (_, _) => Mostrar(op);
+        pagina.Visible = false;
+        _contenido.Controls.Add(pagina);
+        _paginas.Add((op, pagina, refrescar));
+        return op;
+    }
+
+    private void Mostrar(OpcionMenu opcion)
+    {
+        foreach (var (op, pagina, refrescar) in _paginas)
+        {
+            var activa = op == opcion;
+            op.Seleccionada = activa;
+            if (activa)
+            {
+                pagina.Visible = true;
+                pagina.BringToFront();
+                Ui.Try(this, refrescar);
+            }
+            else
+            {
+                pagina.Visible = false;
+            }
+        }
+    }
+
+    private static LinkLabel Enlace(string texto, Action accion)
+    {
+        var l = new LinkLabel
+        {
+            Text = texto, AutoSize = true, LinkColor = Ui.MenuTexto, ActiveLinkColor = Color.White,
+            VisitedLinkColor = Ui.MenuTexto, LinkBehavior = LinkBehavior.HoverUnderline, Margin = new Padding(0, 0, 0, 6),
+        };
+        l.LinkClicked += (_, _) => accion();
+        return l;
     }
 
     private byte[]? _clave;
