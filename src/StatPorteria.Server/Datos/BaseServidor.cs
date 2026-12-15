@@ -86,6 +86,23 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
             creada  timestamptz NOT NULL DEFAULT now()
         );
         """,
+
+        // 2: copia de los datos de cada portería (directorio, visitas, correspondencia, usuarios).
+        // Cada PC tiene sus propios números de registro, por eso la llave incluye el puesto.
+        """
+        CREATE TABLE datos_edificio (
+            edificio_id uuid   NOT NULL REFERENCES edificios(id),
+            puesto_id   uuid   NOT NULL REFERENCES puestos(id),
+            tabla       text   NOT NULL,
+            local_id    bigint NOT NULL,
+            datos       jsonb,
+            borrado     boolean NOT NULL DEFAULT false,
+            actualizado timestamptz NOT NULL DEFAULT now(),
+            PRIMARY KEY (edificio_id, puesto_id, tabla, local_id)
+        );
+        CREATE INDEX ix_datos_edificio_tabla ON datos_edificio (edificio_id, tabla) WHERE NOT borrado;
+        ALTER TABLE puestos ADD COLUMN ultima_sync timestamptz;
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

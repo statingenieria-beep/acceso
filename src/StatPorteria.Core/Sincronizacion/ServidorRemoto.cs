@@ -1,0 +1,93 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using StatPorteria.Core.Licencias;
+
+namespace StatPorteria.Core.Sincronizacion;
+
+/// <summary>Un registro para el servidor. Datos null significa que se borró en este PC.</summary>
+public sealed record CambioSync(string Tabla, long Id, IReadOnlyDictionary<string, object?>? Datos);
+
+public sealed record RespuestaActivacion(string Token, LicenciaFirmada Licencia);
+
+/// <summary>El servidor respondió, pero rechazó la solicitud (puesto desactivado, licencia suspendida, código malo…).</summary>
+public sealed class RechazoServidorException(string message, HttpStatusCode codigo, LicenciaFirmada? licencia = null)
+    : Exception(message)
+{
+    public HttpStatusCode Codigo { get; } = codigo;
+
+    /// <summary>Licencia actual que el servidor envía junto al rechazo, si la hay (p. ej. suspendida).</summary>
+    public LicenciaFirmada? Licencia { get; } = licencia;
+}
+
+/// <summary>Lo que el programa necesita del servidor de STAT (separado para poder probarlo).</summary>
+public interface IServidorRemoto
+{
+    Task<string> ClavePublicaAsync(CancellationToken ct = default);
+
+    Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default);
+
+    /// <summary>Envía un lote de cambios y devuelve la licencia renovada.</summary>
+    Task<LicenciaFirmada> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, CancellationToken ct = default);
+}
+
+/// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
+public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
+{
+    private static readonly JsonSerializerOptions Json = VerificadorLicencia.Json;
+
+    /// <summary>Crea un cliente para la dirección dada, con tiempo de espera corto para no colgar la portería.</summary>
+    public static ServidorHttp Para(string url) =>
+        new(new HttpClient { BaseAddress = new Uri(SincronizacionService.NormalizarUrl(url) + "/"), Timeout = TimeSpan.FromSeconds(30) });
+
+    public async Task<string> ClavePublicaAsync(CancellationToken ct = default)
+    {
+        using var r = await http.GetAsync("api/licencia/clave-publica", ct);
+        await Revisar(r, ct);
+        var pem = await r.Content.ReadAsStringAsync(ct);
+        if (!pem.Contains("BEGIN PUBLIC KEY", StringComparison.Ordinal))
+            throw new RechazoServidorException("Esa dirección no parece ser un servidor de STAT Portería.", r.StatusCode);
+        return pem;
+    }
+
+    public async Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default)
+    {
+        using var r = await http.PostAsJsonAsync("api/puestos/activar", new { codigo, nombre = nombrePuesto }, Json, ct);
+        await Revisar(r, ct);
+        return await r.Content.ReadFromJsonAsync<RespuestaActivacion>(Json, ct)
+            ?? throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
+    }
+
+    public async Task<LicenciaFirmada> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/sync/subir")
+        {
+            Content = JsonContent.Create(new { cambios }, options: Json),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var r = await http.SendAsync(req, ct);
+        await Revisar(r, ct);
+        var cuerpo = await r.Content.ReadFromJsonAsync<RespuestaSubida>(Json, ct);
+        return cuerpo?.Licencia ?? throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
+    }
+
+    private sealed record RespuestaSubida(int Recibidos, LicenciaFirmada? Licencia);
+
+    private sealed record RespuestaError(string? Error, LicenciaFirmada? Licencia);
+
+    private static async Task Revisar(HttpResponseMessage r, CancellationToken ct)
+    {
+        if (r.IsSuccessStatusCode) return;
+        RespuestaError? error = null;
+        try { error = await r.Content.ReadFromJsonAsync<RespuestaError>(Json, ct); }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException) { }
+        var mensaje = error?.Error ?? r.StatusCode switch
+        {
+            HttpStatusCode.NotFound => "Esa dirección no parece ser un servidor de STAT Portería.",
+            HttpStatusCode.TooManyRequests => "Demasiados intentos. Espera un minuto.",
+            _ => $"El servidor respondió con un error ({(int)r.StatusCode}).",
+        };
+        throw new RechazoServidorException(mensaje, r.StatusCode, error?.Licencia);
+    }
+}

@@ -1,5 +1,6 @@
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Respaldo;
+using StatPorteria.Core.Sincronizacion;
 using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.App;
@@ -8,6 +9,10 @@ namespace StatPorteria.App;
 internal sealed class MainForm : Form
 {
     private readonly BaseDeDatos _db;
+    private readonly SincronizacionService _sync;
+    private readonly ToolStripStatusLabel _estadoNube = new() { ForeColor = Ui.Gris };
+    private readonly System.Windows.Forms.Timer _relojSync = new() { Interval = 60_000 };
+    private (string Url, IServidorRemoto Servidor)? _remoto;
     private readonly Panel _contenido = new() { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
     private readonly Panel _opciones = new() { Dock = DockStyle.Fill, BackColor = Ui.Navy };
     private readonly List<(OpcionMenu Opcion, Control Pagina, Action Refrescar)> _paginas = [];
@@ -18,6 +23,7 @@ internal sealed class MainForm : Form
     public MainForm(BaseDeDatos db, UsuariosService usuarios, Usuario usuario)
     {
         _db = db;
+        _sync = new SincronizacionService(db);
         Text = "STAT Portería";
         Font = Ui.Base;
         MinimumSize = new Size(1100, 680);
@@ -43,6 +49,8 @@ internal sealed class MainForm : Form
             Agregar("", "Reportes y copias", reportes, reportes.Refrescar);
             var cuentas = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
             Agregar("", "Usuarios", cuentas, cuentas.Refrescar);
+            var servidor = new ServidorPage(_sync, usuario, SincronizarAhora) { Dock = DockStyle.Fill };
+            Agregar("", "Servidor y nube", servidor, servidor.Refrescar);
         }
 
         inicio.NuevoIngreso += cedula => { Mostrar(opVisitantes); visitantes.NuevoIngreso(cedula); };
@@ -95,7 +103,8 @@ internal sealed class MainForm : Form
 
         // ---------- Barra de estado ----------
         var status = new StatusStrip { BackColor = Color.White, SizingGrip = false };
-        status.Items.Add(new ToolStripStatusLabel("Modo local · Datos en " + db.Path) { ForeColor = Ui.Gris });
+        status.Items.Add(_estadoNube);
+        MostrarEstadoNube();
         var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Gris };
         status.Items.Add(estadoCopia);
 
@@ -114,9 +123,15 @@ internal sealed class MainForm : Form
 
         Load += (_, _) => Mostrar(opInicio);
 
+        // Sincronización con el servidor cada minuto, en segundo plano (si este PC está activado).
+        _relojSync.Tick += async (_, _) => await SincronizarAhora();
+        FormClosed += (_, _) => _relojSync.Dispose();
+
         // Copia automática del día, en segundo plano para no demorar el inicio.
         Shown += async (_, _) =>
         {
+            _relojSync.Start();
+            _ = SincronizarAhora();
             var clave = ObtenerClave();
             if (clave is null) { estadoCopia.Text = "Copia automática no disponible en este PC."; return; }
             try
@@ -129,6 +144,43 @@ internal sealed class MainForm : Form
                 estadoCopia.Text = "No se pudo crear la copia automática: " + ex.Message;
             }
         };
+    }
+
+    /// <summary>Envía lo pendiente al servidor sin bloquear la pantalla. Los errores quedan en el estado.</summary>
+    private async Task SincronizarAhora()
+    {
+        try
+        {
+            if (!_sync.Activado) return;
+            var url = _sync.ObtenerEstado().Url!;
+            if (_remoto is not { } r || r.Url != url) _remoto = r = (url, ServidorHttp.Para(url));
+            await Task.Run(() => _sync.SincronizarAsync(r.Servidor));
+        }
+        catch (Exception)
+        {
+            // Nunca interrumpir la portería por la sincronización.
+        }
+        finally
+        {
+            if (!IsDisposed) MostrarEstadoNube();
+        }
+    }
+
+    private void MostrarEstadoNube()
+    {
+        try
+        {
+            var e = _sync.ObtenerEstado();
+            _estadoNube.Text = !e.Activado ? "Modo local · Datos en " + _db.Path
+                : e.UltimoError is not null ? $"Servidor: {e.UltimoError}" + (e.Pendientes > 0 ? $" ({e.Pendientes} por enviar)" : "")
+                : e.Pendientes > 0 ? $"Servidor: {e.Pendientes} cambio(s) por enviar"
+                : "Servidor: todo enviado" + (e.UltimaSync is { } u ? $" · {u.ToLocalTime():HH:mm}" : "");
+            _estadoNube.ForeColor = e.Activado && e.UltimoError is not null ? Ui.Ambar : Ui.Gris;
+        }
+        catch (Exception)
+        {
+            _estadoNube.Text = "Modo local";
+        }
     }
 
     private OpcionMenu Agregar(string icono, string texto, Control pagina, Action refrescar)

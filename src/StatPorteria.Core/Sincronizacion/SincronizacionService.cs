@@ -1,0 +1,298 @@
+using System.Net;
+using Microsoft.Data.Sqlite;
+using StatPorteria.Core.Common;
+using StatPorteria.Core.Datos;
+using StatPorteria.Core.Licencias;
+using StatPorteria.Core.Usuarios;
+
+namespace StatPorteria.Core.Sincronizacion;
+
+public enum EstadoLicencia { SinActivar, Vigente, PorVencer, Vencida, Suspendida, SinRenovar }
+
+public sealed record EstadoSync(
+    bool Activado, string? Url, DatosLicencia? Licencia, EstadoLicencia EstadoLicencia,
+    DateTime? UltimaSync, string? UltimoError, int Pendientes);
+
+public sealed record ResultadoSync(int Enviados, int Pendientes, string? Error);
+
+/// <summary>
+/// Envía al servidor los cambios hechos en este PC (directorio, visitas, correspondencia y usuarios).
+/// Funciona sin conexión: los disparadores de SQLite anotan cada cambio en sync_changes y se envían cuando haya red.
+/// Nunca salen del PC las cédulas completas ni las fotos: solo la cédula enmascarada y si hay foto o no.
+/// </summary>
+public sealed class SincronizacionService(BaseDeDatos db)
+{
+    public const int TamanoLote = 300;
+
+    /// <summary>Columnas que viajan por tabla. Lo que no esté aquí no sale del PC.</summary>
+    private static readonly Dictionary<string, string> Consultas = new()
+    {
+        ["places"] = "SELECT id, kind, label, active, created_at, updated_at FROM places",
+        ["contacts"] = "SELECT id, place_id, kind, full_name, phone, email, whatsapp_opt_in, email_opt_in, active, created_at, updated_at FROM contacts",
+        ["visits"] = """
+            SELECT id, doc_mask, given_names, family_names, place_id, contact_id, authorized_by, host_authorized, plate,
+                   CASE WHEN photo IS NULL THEN 0 ELSE 1 END AS has_photo, is_test, entered_at, exited_at, created_by, exited_by
+            FROM visits
+            """,
+        ["parcels"] = """
+            SELECT id, place_id, contact_id, addressee, sender, description, guide, is_test, received_at, delivered_at,
+                   delivered_to, received_by, delivered_by
+            FROM parcels
+            """,
+        ["parcel_notices"] = "SELECT id, parcel_id, contact_id, channel, notified_at, user_id FROM parcel_notices",
+        // La contraseña viaja como huella PBKDF2 (nunca en claro) para que el administrador entre al panel web.
+        ["users"] = "SELECT id, username, full_name, role, pass_hash, must_change, active, created_at, updated_at FROM users",
+    };
+
+    public static IReadOnlyCollection<string> Tablas => Consultas.Keys;
+
+    private readonly SemaphoreSlim _enCurso = new(1, 1);
+
+    public TimeProvider Reloj { get; init; } = TimeProvider.System;
+
+    // ---------- Estado ----------
+
+    public bool Activado => Ajuste("token") is not null;
+
+    public EstadoSync ObtenerEstado()
+    {
+        using var c = db.Abrir();
+        var ajustes = Ajustes(c);
+        var licencia = LicenciaGuardada(ajustes);
+        var pendientes = Convert.ToInt32(Sql.Scalar(c, null, "SELECT count(*) FROM sync_changes"));
+        DateTime? ultima = ajustes.TryGetValue("ultima_sync", out var u) && u is not null ? Sql.Utc(u) : null;
+        var activado = ajustes.ContainsKey("token");
+        return new EstadoSync(activado, ajustes.GetValueOrDefault("url"), licencia,
+            activado ? Evaluar(licencia) : EstadoLicencia.SinActivar, ultima, ajustes.GetValueOrDefault("ultimo_error"),
+            activado ? pendientes : 0);
+    }
+
+    public EstadoLicencia Evaluar(DatosLicencia? l)
+    {
+        if (l is null) return EstadoLicencia.SinActivar;
+        var ahora = Reloj.GetUtcNow().UtcDateTime;
+        var hoy = DateOnly.FromDateTime(Reloj.GetLocalNow().DateTime);
+        if (l.Estado != "activa") return EstadoLicencia.Suspendida;
+        if (l.Vence < hoy) return EstadoLicencia.Vencida;
+        if (ahora > l.ValidaSinConexionHasta) return EstadoLicencia.SinRenovar;
+        return l.Vence <= hoy.AddDays(15) ? EstadoLicencia.PorVencer : EstadoLicencia.Vigente;
+    }
+
+    // ---------- Activación ----------
+
+    /// <summary>
+    /// Activa este PC con el código de la licencia. Guarda el token (cifrado) y la clave pública del servidor, y
+    /// deja en cola todos los registros existentes para la primera subida.
+    /// </summary>
+    public async Task<DatosLicencia> ActivarAsync(Usuario actor, string? url, string? codigo, string? nombrePuesto,
+        Func<string, IServidorRemoto> conectar, CancellationToken ct = default)
+    {
+        actor.ExigirAdministrador();
+        if (Activado) throw new ValidationException("Este PC ya está activado. Desvincúlalo primero si quieres cambiar de servidor.");
+        var direccion = NormalizarUrl(url);
+        if (string.IsNullOrWhiteSpace(codigo)) throw new ValidationException("Escribe el código de activación.");
+        var nombre = TextKeys.Clean(nombrePuesto);
+        if (nombre.Length is < 2 or > 60) throw new ValidationException("Escribe el nombre de este puesto (por ejemplo, Portería principal).");
+
+        var servidor = conectar(direccion);
+        string pem;
+        RespuestaActivacion respuesta;
+        try
+        {
+            pem = await servidor.ClavePublicaAsync(ct);
+            respuesta = await servidor.ActivarAsync(codigo.Trim(), nombre, ct);
+        }
+        catch (RechazoServidorException e) { throw new ValidationException(e.Message); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            throw new ValidationException("No se pudo conectar con el servidor. Revisa la dirección y que el PC esté en la misma red.");
+        }
+
+        var datos = VerificadorLicencia.Leer(pem, respuesta.Licencia)
+            ?? throw new ValidationException("La licencia recibida no tiene una firma válida.");
+
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        Guardar(c, tx, "url", direccion);
+        Guardar(c, tx, "token", db.Cifrador.CifrarTexto(respuesta.Token));
+        Guardar(c, tx, "clave_publica", pem);
+        Guardar(c, tx, "puesto_id", datos.PuestoId.ToString());
+        Guardar(c, tx, "licencia_datos", respuesta.Licencia.Datos);
+        Guardar(c, tx, "licencia_firma", respuesta.Licencia.Firma);
+        Guardar(c, tx, "ultimo_error", null);
+        // Primera subida: todo lo que ya existe.
+        Sql.Exec(c, tx, "DELETE FROM sync_changes");
+        foreach (var tabla in Consultas.Keys)
+            Sql.Exec(c, tx, $"INSERT INTO sync_changes(tbl, row_id) SELECT '{tabla}', id FROM {tabla} ORDER BY id");
+        Auditar(c, tx, actor, "PC activado en el servidor", $"{datos.Edificio} · {datos.Puesto}");
+        tx.Commit();
+        return datos;
+    }
+
+    /// <summary>Quita la vinculación con el servidor (los datos del PC no se tocan).</summary>
+    public void Desvincular(Usuario actor)
+    {
+        actor.ExigirAdministrador();
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        Sql.Exec(c, tx, "DELETE FROM sync_settings");
+        Sql.Exec(c, tx, "DELETE FROM sync_changes");
+        Auditar(c, tx, actor, "PC desvinculado del servidor", null);
+        tx.Commit();
+    }
+
+    // ---------- Envío ----------
+
+    /// <summary>Lee el siguiente lote: cada registro una vez, con sus datos actuales (o borrado).</summary>
+    public (long HastaSeq, IReadOnlyList<CambioSync> Cambios) LeerLote(int maximo = TamanoLote)
+    {
+        using var c = db.Abrir();
+        var marcas = new List<(long Seq, string Tabla, long Id)>();
+        using (var cmd = Sql.Command(c, null, "SELECT seq, tbl, row_id FROM sync_changes ORDER BY seq LIMIT $n", ("$n", maximo)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) marcas.Add((r.GetInt64(0), r.GetString(1), r.GetInt64(2)));
+        if (marcas.Count == 0) return (0, []);
+
+        var cambios = new List<CambioSync>();
+        var vistos = new HashSet<(string, long)>();
+        foreach (var (_, tabla, id) in marcas)
+        {
+            if (!Consultas.TryGetValue(tabla, out var consulta) || !vistos.Add((tabla, id))) continue;
+            using var cmd = Sql.Command(c, null, consulta + " WHERE id = $id", ("$id", id));
+            using var r = cmd.ExecuteReader();
+            Dictionary<string, object?>? fila = null;
+            if (r.Read())
+            {
+                fila = new Dictionary<string, object?>(r.FieldCount);
+                for (var i = 0; i < r.FieldCount; i++) fila[r.GetName(i)] = r.IsDBNull(i) ? null : r.GetValue(i);
+            }
+            cambios.Add(new CambioSync(tabla, id, fila));
+        }
+        return (marcas[^1].Seq, cambios);
+    }
+
+    public void Confirmar(long hastaSeq)
+    {
+        using var c = db.Abrir();
+        Sql.Exec(c, null, "DELETE FROM sync_changes WHERE seq <= $s", ("$s", hastaSeq));
+    }
+
+    /// <summary>Envía todo lo pendiente. No lanza excepciones por fallas de red: las deja en el estado.</summary>
+    public async Task<ResultadoSync> SincronizarAsync(IServidorRemoto servidor, CancellationToken ct = default)
+    {
+        if (!await _enCurso.WaitAsync(0, ct)) return new ResultadoSync(0, ObtenerEstado().Pendientes, null);
+        var enviados = 0;
+        try
+        {
+            var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
+            if (token is null) return new ResultadoSync(0, 0, "Este PC no está activado en el servidor.");
+
+            // Al menos una llamada aunque no haya cambios, para renovar la licencia.
+            for (var vuelta = 0; vuelta < 200; vuelta++)
+            {
+                var (hasta, cambios) = LeerLote();
+                var licencia = await servidor.SubirAsync(token, cambios, ct);
+                GuardarLicencia(licencia);
+                if (cambios.Count == 0) break;
+                Confirmar(hasta);
+                enviados += cambios.Count;
+            }
+            Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));
+            Guardar("ultimo_error", null);
+            return new ResultadoSync(enviados, ObtenerEstado().Pendientes, null);
+        }
+        catch (RechazoServidorException e)
+        {
+            if (e.Licencia is not null) GuardarLicencia(e.Licencia);
+            var mensaje = e.Codigo == HttpStatusCode.Unauthorized
+                ? "El servidor no reconoce este PC (puesto desactivado). Pide a STAT que lo revise."
+                : e.Message;
+            return Fallo(enviados, mensaje);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return Fallo(enviados, "No se pudo leer la activación de este PC (¿se restauró una copia de otro PC?). Desvincúlalo y actívalo de nuevo.");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return Fallo(enviados, "Sin conexión con el servidor. Los datos quedan guardados y se enviarán después.");
+        }
+        finally
+        {
+            _enCurso.Release();
+        }
+    }
+
+    private ResultadoSync Fallo(int enviados, string mensaje)
+    {
+        Guardar("ultimo_error", mensaje);
+        return new ResultadoSync(enviados, ObtenerEstado().Pendientes, mensaje);
+    }
+
+    /// <summary>Guarda la licencia solo si la firma es válida y corresponde a este puesto.</summary>
+    private void GuardarLicencia(LicenciaFirmada licencia)
+    {
+        var pem = Ajuste("clave_publica");
+        if (pem is null || VerificadorLicencia.Leer(pem, licencia) is not { } datos) return;
+        if (datos.PuestoId.ToString() != Ajuste("puesto_id")) return;
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        Guardar(c, tx, "licencia_datos", licencia.Datos);
+        Guardar(c, tx, "licencia_firma", licencia.Firma);
+        tx.Commit();
+    }
+
+    public IServidorRemoto? Servidor() => Ajuste("url") is { } url ? ServidorHttp.Para(url) : null;
+
+    // ---------- Utilidades ----------
+
+    public static string NormalizarUrl(string? url)
+    {
+        var t = (url ?? "").Trim().TrimEnd('/');
+        if (t.Length == 0) throw new ValidationException("Escribe la dirección del servidor, por ejemplo http://192.168.1.50:8090");
+        if (!t.Contains("://", StringComparison.Ordinal)) t = "http://" + t;
+        if (!Uri.TryCreate(t, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
+            || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) || uri.Query.Length > 0)
+            throw new ValidationException("La dirección del servidor no es válida. Ejemplo: http://192.168.1.50:8090");
+        return uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+    }
+
+    private DatosLicencia? LicenciaGuardada(Dictionary<string, string?> ajustes)
+    {
+        if (ajustes.GetValueOrDefault("clave_publica") is not { } pem
+            || ajustes.GetValueOrDefault("licencia_datos") is not { } datos
+            || ajustes.GetValueOrDefault("licencia_firma") is not { } firma) return null;
+        return VerificadorLicencia.Leer(pem, new LicenciaFirmada(datos, firma));
+    }
+
+    private static Dictionary<string, string?> Ajustes(SqliteConnection c)
+    {
+        var d = new Dictionary<string, string?>();
+        using var cmd = Sql.Command(c, null, "SELECT key, value FROM sync_settings");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) d[r.GetString(0)] = r.NullableString(1);
+        return d;
+    }
+
+    private string? Ajuste(string clave)
+    {
+        using var c = db.Abrir();
+        return Sql.Scalar(c, null, "SELECT value FROM sync_settings WHERE key = $k", ("$k", clave)) as string;
+    }
+
+    private void Guardar(string clave, string? valor)
+    {
+        using var c = db.Abrir();
+        // Si se desvinculó mientras se enviaba, no revivir ajustes sueltos.
+        if (clave != "token" && Sql.Scalar(c, null, "SELECT 1 FROM sync_settings WHERE key = 'token'") is null) return;
+        Guardar(c, null, clave, valor);
+    }
+
+    private static void Guardar(SqliteConnection c, SqliteTransaction? tx, string clave, string? valor) =>
+        Sql.Exec(c, tx, "INSERT INTO sync_settings(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("$k", clave), ("$v", valor));
+
+    private static void Auditar(SqliteConnection c, SqliteTransaction tx, Usuario actor, string accion, string? detalle) =>
+        Sql.Exec(c, tx, "INSERT INTO audit_log(user_id, action, detail, at) VALUES ($u, $a, $d, $t)",
+            ("$u", actor.Id), ("$a", accion), ("$d", detalle), ("$t", BaseDeDatos.Ahora()));
+}

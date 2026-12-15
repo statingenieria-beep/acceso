@@ -7,6 +7,7 @@ using StatPorteria.Server.Api;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Licencias;
 using StatPorteria.Server.Seguridad;
+using StatPorteria.Server.Sincronizacion;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -34,6 +35,9 @@ builder.Services.AddSingleton(db);
 builder.Services.AddSingleton(operadores);
 builder.Services.AddSingleton(firma);
 builder.Services.AddSingleton<LicenciasService>();
+builder.Services.AddSingleton<SyncService>();
+// Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
 
 // Limita intentos de inicio de sesión y de activación por dirección IP (detrás de Cloudflare: CF-Connecting-IP).

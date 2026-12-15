@@ -191,6 +191,38 @@ public sealed class BaseDeDatos
         ALTER TABLE parcels ADD COLUMN delivered_by INTEGER REFERENCES users(id);
         ALTER TABLE parcel_notices ADD COLUMN user_id INTEGER REFERENCES users(id);
         """,
+
+        // 6: sincronización con el servidor. Los disparadores anotan cada cambio; el programa los envía en orden.
+        // En usuarios solo cuentan los cambios de la cuenta, no los intentos de ingreso.
+        """
+        CREATE TABLE sync_changes (
+            seq     INTEGER PRIMARY KEY AUTOINCREMENT,
+            tbl     TEXT    NOT NULL,
+            row_id  INTEGER NOT NULL
+        );
+        CREATE TABLE sync_settings (
+            key    TEXT PRIMARY KEY,
+            value  TEXT
+        );
+        CREATE TRIGGER sync_places_i AFTER INSERT ON places BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('places', NEW.id); END;
+        CREATE TRIGGER sync_places_u AFTER UPDATE ON places BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('places', NEW.id); END;
+        CREATE TRIGGER sync_places_d AFTER DELETE ON places BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('places', OLD.id); END;
+        CREATE TRIGGER sync_contacts_i AFTER INSERT ON contacts BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('contacts', NEW.id); END;
+        CREATE TRIGGER sync_contacts_u AFTER UPDATE ON contacts BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('contacts', NEW.id); END;
+        CREATE TRIGGER sync_contacts_d AFTER DELETE ON contacts BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('contacts', OLD.id); END;
+        CREATE TRIGGER sync_visits_i AFTER INSERT ON visits BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('visits', NEW.id); END;
+        CREATE TRIGGER sync_visits_u AFTER UPDATE ON visits BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('visits', NEW.id); END;
+        CREATE TRIGGER sync_visits_d AFTER DELETE ON visits BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('visits', OLD.id); END;
+        CREATE TRIGGER sync_parcels_i AFTER INSERT ON parcels BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcels', NEW.id); END;
+        CREATE TRIGGER sync_parcels_u AFTER UPDATE ON parcels BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcels', NEW.id); END;
+        CREATE TRIGGER sync_parcels_d AFTER DELETE ON parcels BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcels', OLD.id); END;
+        CREATE TRIGGER sync_parcel_notices_i AFTER INSERT ON parcel_notices BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcel_notices', NEW.id); END;
+        CREATE TRIGGER sync_parcel_notices_u AFTER UPDATE ON parcel_notices BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcel_notices', NEW.id); END;
+        CREATE TRIGGER sync_parcel_notices_d AFTER DELETE ON parcel_notices BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('parcel_notices', OLD.id); END;
+        CREATE TRIGGER sync_users_i AFTER INSERT ON users BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('users', NEW.id); END;
+        CREATE TRIGGER sync_users_u AFTER UPDATE OF username, full_name, role, pass_hash, must_change, active ON users BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('users', NEW.id); END;
+        CREATE TRIGGER sync_users_d AFTER DELETE ON users BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('users', OLD.id); END;
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

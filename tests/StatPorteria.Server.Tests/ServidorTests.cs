@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using StatPorteria.Core.Licencias;
 using StatPorteria.Server.Licencias;
 
 namespace StatPorteria.Server.Tests;
