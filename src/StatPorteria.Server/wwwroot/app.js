@@ -140,6 +140,13 @@ async function cargarLicencias() {
   if (puestos.children.length === 0) {
     const tr = el('tr'); const td = el('td', 'Ningún PC activado todavía.', 'vacio'); td.colSpan = 5; tr.append(td); puestos.append(tr);
   }
+
+  const d = await api('GET', `/api/edificios/${edificioActual.id}/datos`);
+  const partes = [
+    [d.places, 'destinos'], [d.contacts, 'contactos'], [d.visits, 'visitas'],
+    [d.parcels, 'envíos de correspondencia'], [d.users, 'usuarios'],
+  ].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
+  $('d-recibidos').textContent = partes.length ? partes.join(' · ') : 'Todavía no ha llegado información de la portería.';
 }
 
 function mostrarCodigo(codigo) {

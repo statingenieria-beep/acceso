@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Npgsql;
 using StatPorteria.Core.Common;
+using StatPorteria.Core.Licencias;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Seguridad;
 
@@ -12,13 +13,6 @@ public sealed record Licencia(Guid Id, Guid EdificioId, int Puestos, DateOnly Ve
     int PuestosActivos, DateTime Creada);
 
 public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto);
-
-/// <summary>Contenido firmado que recibe el programa de portería. Se verifica con la clave pública.</summary>
-public sealed record DatosLicencia(
-    Guid LicenciaId, Guid EdificioId, string Edificio, Guid PuestoId, string Puesto, int Puestos,
-    DateOnly Vence, string Estado, DateTime Emitida, DateTime ValidaSinConexionHasta);
-
-public sealed record LicenciaFirmada(string Datos, string Firma);
 
 /// <summary>Edificios, licencias y puestos (PC de portería activados).</summary>
 public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
@@ -287,11 +281,11 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         return new LicenciaFirmada(json, firma.Firmar(json));
     }
 
-    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static JsonSerializerOptions Json => VerificadorLicencia.Json;
 
     // ---------- Internos ----------
 
-    private DateOnly Hoy() => DateOnly.FromDateTime(Reloj.GetUtcNow().UtcDateTime.AddHours(-5)); // hora de Colombia
+    public DateOnly Hoy() => DateOnly.FromDateTime(Reloj.GetUtcNow().UtcDateTime.AddHours(-5)); // hora de Colombia
 
     private void ValidarLicencia(int puestos, DateOnly vence)
     {

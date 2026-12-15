@@ -23,6 +23,19 @@ Etapa 1: edificios, licencias con código de activación, PC de portería activa
 válidas 15 días sin conexión) y un panel web para STAT. Instalación paso a paso: [servidor/INSTALAR.md](servidor/INSTALAR.md).
 Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponible (`STAT_TEST_PG`).
 
+### Sincronización portería → servidor
+
+- El administrador activa el PC en **Servidor y nube** con la dirección del servidor, el código de la licencia y un
+  nombre de puesto. El token del puesto se guarda cifrado y la clave pública del servidor queda fijada para verificar
+  las licencias que lleguen después.
+- Disparadores de SQLite anotan cada cambio (destinos, contactos, visitas, correspondencia, avisos y usuarios) en
+  `sync_changes`. Cada minuto el programa envía lotes de hasta 300 registros a `POST /api/sync/subir`; si no hay
+  conexión, quedan en cola y se envían después. Al activar se encola todo lo existente.
+- No salen del PC: cédula completa (solo la enmascarada), fotos (solo si hay o no), huellas ni datos cifrados.
+  Las contraseñas viajan como huella PBKDF2 para el futuro inicio de sesión web del administrador.
+- El servidor guarda cada registro como JSON en `datos_edificio` por edificio y puesto, y responde con la licencia
+  renovada. Con licencia suspendida o vencida rechaza el envío (403) y entrega la licencia actual.
+
 ## Tecnología
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).
@@ -36,7 +49,9 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
 ```
 src/StatPorteria.Core        Lógica y datos (sin interfaz; se prueba en cualquier sistema)
 src/StatPorteria.App         Interfaz Windows Forms
-tests/StatPorteria.Core.Tests Pruebas automáticas
+src/StatPorteria.Server      Servidor (NAS): licencias, puestos, sincronización y panel web
+tests/StatPorteria.Core.Tests Pruebas automáticas del núcleo
+tests/StatPorteria.Server.Tests Pruebas del servidor (PostgreSQL)
 ```
 
 ## Compilar y probar

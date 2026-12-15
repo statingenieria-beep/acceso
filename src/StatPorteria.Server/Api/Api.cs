@@ -2,6 +2,7 @@ using System.Reflection;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Licencias;
 using StatPorteria.Server.Seguridad;
+using StatPorteria.Server.Sincronizacion;
 
 namespace StatPorteria.Server.Api;
 
@@ -158,11 +159,30 @@ public static class Api
 
         app.MapGet("/api/puestos/licencia", async (HttpContext ctx, LicenciasService l, CancellationToken ct) =>
         {
-            var auth = ctx.Request.Headers.Authorization.ToString();
-            var token = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..].Trim() : null;
-            return await l.LicenciaDePuestoAsync(token, ct) is { } licencia
+            return await l.LicenciaDePuestoAsync(TokenPuesto(ctx), ct) is { } licencia
                 ? Results.Ok(licencia)
                 : Results.Json(new { error = "Puesto no activado o desactivado." }, statusCode: StatusCodes.Status401Unauthorized);
         });
+
+        // El programa envía lotes de cambios; la respuesta trae la licencia renovada.
+        app.MapPost("/api/sync/subir", async (SolicitudSubida s, HttpContext ctx, SyncService sync, CancellationToken ct) =>
+        {
+            var (resultado, recibidos, licencia, mensaje) = await sync.SubirAsync(TokenPuesto(ctx), s.Cambios, ct);
+            return resultado switch
+            {
+                ResultadoSubida.Aceptada => Results.Ok(new { recibidos, licencia }),
+                ResultadoSubida.LicenciaNoVigente => Results.Json(new { error = mensaje, licencia }, statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.Json(new { error = mensaje }, statusCode: StatusCodes.Status401Unauthorized),
+            };
+        });
+
+        panel.MapGet("/edificios/{id:guid}/datos", async (Guid id, SyncService sync, CancellationToken ct) =>
+            Results.Ok(await sync.ResumenAsync(id, ct)));
+    }
+
+    private static string? TokenPuesto(HttpContext ctx)
+    {
+        var auth = ctx.Request.Headers.Authorization.ToString();
+        return auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..].Trim() : null;
     }
 }

@@ -22,13 +22,8 @@ public sealed class FirmaLicencias : IDisposable
     public string Firmar(string datos) =>
         Convert.ToBase64String(_ecdsa.SignData(Encoding.UTF8.GetBytes(datos), HashAlgorithmName.SHA256));
 
-    public static bool Verificar(string clavePublicaPem, string datos, string firma)
-    {
-        using var e = ECDsa.Create();
-        e.ImportFromPem(clavePublicaPem);
-        try { return e.VerifyData(Encoding.UTF8.GetBytes(datos), Convert.FromBase64String(firma), HashAlgorithmName.SHA256); }
-        catch (FormatException) { return false; }
-    }
+    public static bool Verificar(string clavePublicaPem, string datos, string firma) =>
+        Core.Licencias.VerificadorLicencia.Verificar(clavePublicaPem, datos, firma);
 
     public static async Task<FirmaLicencias> CargarOCrearAsync(BaseServidor db, string claveMaestra, CancellationToken ct = default)
     {
