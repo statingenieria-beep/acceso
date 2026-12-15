@@ -1,0 +1,168 @@
+using System.Reflection;
+using StatPorteria.Server.Datos;
+using StatPorteria.Server.Licencias;
+using StatPorteria.Server.Seguridad;
+
+namespace StatPorteria.Server.Api;
+
+public sealed record SolicitudSesion(string? Usuario, string? Clave);
+public sealed record SolicitudClave(string? Actual, string? Nueva);
+public sealed record SolicitudOperador(string? Usuario, string? Nombre, string? Clave);
+public sealed record SolicitudEdificio(string? Nombre, string? Nit, string? Contacto);
+public sealed record SolicitudLicencia(int Puestos, DateOnly Vence, string? Nota);
+public sealed record SolicitudActivacion(string? Codigo, string? Nombre);
+
+public static class Api
+{
+    private const string ClaveOperador = "stat.operador";
+    public const string CabeceraCsrf = "X-Stat";
+
+    public static string Version { get; } =
+        typeof(Api).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "1.0.0";
+
+    public static string IpCliente(HttpContext ctx) =>
+        ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+        ?? ctx.Connection.RemoteIpAddress?.ToString()
+        ?? "desconocida";
+
+    private static Operador Actual(HttpContext ctx) => (Operador)ctx.Items[ClaveOperador]!;
+
+    private static void Cookie(HttpContext ctx, string token) =>
+        ctx.Response.Cookies.Append(Operadores.Cookie, token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
+            Path = "/",
+            MaxAge = Operadores.DuracionSesion,
+        });
+
+    public static void MapApi(this WebApplication app)
+    {
+        app.MapGet("/salud", () => Results.Ok(new { estado = "ok", version = Version }));
+
+        app.MapGet("/api/licencia/clave-publica", (FirmaLicencias f) => Results.Text(f.ClavePublicaPem, "text/plain"));
+
+        // ---------- Sesión del panel de STAT ----------
+        // Primer uso: mientras no haya operadores, el panel pide crear el administrador.
+        app.MapGet("/api/estado", async (Operadores ops, CancellationToken ct) =>
+            Results.Ok(new { configurado = await ops.HayOperadoresAsync(ct), version = Version }));
+
+        app.MapPost("/api/configurar", async (SolicitudOperador s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            await ops.CrearPrimeroAsync(s.Usuario, s.Nombre, s.Clave, ct);
+            var (op, token) = await ops.IniciarSesionAsync(s.Usuario, s.Clave, ct);
+            Cookie(ctx, token);
+            return Results.Ok(new { op.Usuario, op.Nombre });
+        }).RequireRateLimiting("acceso");
+
+        app.MapPost("/api/sesion", async (SolicitudSesion s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (op, token) = await ops.IniciarSesionAsync(s.Usuario, s.Clave, ct);
+            Cookie(ctx, token);
+            return Results.Ok(new { op.Usuario, op.Nombre });
+        }).RequireRateLimiting("acceso");
+
+        var panel = app.MapGroup("/api").AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var ops = http.RequestServices.GetRequiredService<Operadores>();
+            var token = http.Request.Cookies[Operadores.Cookie];
+            if (await ops.DeTokenAsync(token, http.RequestAborted) is not { } op)
+                return Results.Json(new { error = "Inicia sesión." }, statusCode: StatusCodes.Status401Unauthorized);
+            // Protección CSRF: los cambios exigen una cabecera que un formulario de otro sitio no puede enviar.
+            if (!HttpMethods.IsGet(http.Request.Method) && http.Request.Headers[CabeceraCsrf] != "1")
+                return Results.Json(new { error = "Solicitud rechazada." }, statusCode: StatusCodes.Status403Forbidden);
+            http.Items[ClaveOperador] = op;
+            return await next(ctx);
+        });
+
+        panel.MapDelete("/sesion", async (Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            await ops.CerrarSesionAsync(ctx.Request.Cookies[Operadores.Cookie], ct);
+            ctx.Response.Cookies.Delete(Operadores.Cookie);
+            return Results.NoContent();
+        });
+
+        panel.MapGet("/yo", (HttpContext ctx) => { var o = Actual(ctx); return Results.Ok(new { o.Usuario, o.Nombre }); });
+
+        panel.MapPost("/yo/clave", async (SolicitudClave s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            await ops.CambiarClaveAsync(Actual(ctx), s.Actual, s.Nueva, ct);
+            ctx.Response.Cookies.Delete(Operadores.Cookie);
+            return Results.NoContent();
+        });
+
+        panel.MapPost("/operadores", async (SolicitudOperador s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            var o = await ops.CrearAsync(Actual(ctx), s.Usuario, s.Nombre, s.Clave, ct);
+            return Results.Ok(new { o.Usuario, o.Nombre });
+        });
+
+        panel.MapGet("/auditoria", async (BaseServidor db, CancellationToken ct) => Results.Ok(await db.AuditoriaAsync(300, ct)));
+
+        // ---------- Edificios y licencias ----------
+        panel.MapGet("/edificios", async (LicenciasService l, CancellationToken ct) => Results.Ok(await l.ListarEdificiosAsync(ct)));
+
+        panel.MapPost("/edificios", async (SolicitudEdificio s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(await l.GuardarEdificioAsync(Actual(ctx), null, s.Nombre, s.Nit, s.Contacto, ct)));
+
+        panel.MapPut("/edificios/{id:guid}", async (Guid id, SolicitudEdificio s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(await l.GuardarEdificioAsync(Actual(ctx), id, s.Nombre, s.Nit, s.Contacto, ct)));
+
+        panel.MapGet("/edificios/{id:guid}/licencias", async (Guid id, LicenciasService l, CancellationToken ct) =>
+            Results.Ok(await l.ListarLicenciasAsync(id, ct)));
+
+        panel.MapPost("/edificios/{id:guid}/licencias", async (Guid id, SolicitudLicencia s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (licencia, codigo) = await l.CrearLicenciaAsync(Actual(ctx), id, s.Puestos, s.Vence, s.Nota, ct);
+            return Results.Ok(new { licencia, codigo });
+        });
+
+        panel.MapPut("/licencias/{id:guid}", async (Guid id, SolicitudLicencia s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            await l.ActualizarLicenciaAsync(Actual(ctx), id, s.Puestos, s.Vence, ct);
+            return Results.NoContent();
+        });
+
+        panel.MapPost("/licencias/{id:guid}/suspender", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            await l.CambiarEstadoAsync(Actual(ctx), id, activa: false, ct);
+            return Results.NoContent();
+        });
+
+        panel.MapPost("/licencias/{id:guid}/reactivar", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            await l.CambiarEstadoAsync(Actual(ctx), id, activa: true, ct);
+            return Results.NoContent();
+        });
+
+        panel.MapPost("/licencias/{id:guid}/codigo", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { codigo = await l.NuevoCodigoAsync(Actual(ctx), id, ct) }));
+
+        panel.MapGet("/licencias/{id:guid}/puestos", async (Guid id, LicenciasService l, CancellationToken ct) =>
+            Results.Ok(await l.ListarPuestosAsync(id, ct)));
+
+        panel.MapPost("/puestos/{id:guid}/desactivar", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            await l.DesactivarPuestoAsync(Actual(ctx), id, ct);
+            return Results.NoContent();
+        });
+
+        // ---------- Programa de portería (puestos) ----------
+        app.MapPost("/api/puestos/activar", async (SolicitudActivacion s, LicenciasService l, CancellationToken ct) =>
+        {
+            var (token, licencia) = await l.ActivarPuestoAsync(s.Codigo, s.Nombre, ct);
+            return Results.Ok(new { token, licencia });
+        }).RequireRateLimiting("acceso");
+
+        app.MapGet("/api/puestos/licencia", async (HttpContext ctx, LicenciasService l, CancellationToken ct) =>
+        {
+            var auth = ctx.Request.Headers.Authorization.ToString();
+            var token = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..].Trim() : null;
+            return await l.LicenciaDePuestoAsync(token, ct) is { } licencia
+                ? Results.Ok(licencia)
+                : Results.Json(new { error = "Puesto no activado o desactivado." }, statusCode: StatusCodes.Status401Unauthorized);
+        });
+    }
+}

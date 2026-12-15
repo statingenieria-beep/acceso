@@ -29,3 +29,43 @@ jobs:
         with:
           name: STAT-Porteria-win-x64
           path: publish/
+
+  servidor:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: stat
+          POSTGRES_PASSWORD: stat-pruebas
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Pruebas del servidor
+        env:
+          STAT_TEST_PG: Host=localhost;Username=stat;Password=stat-pruebas;Database=postgres
+        run: dotnet test tests/StatPorteria.Server.Tests -c Release
+
+      - name: Imagen Docker para el NAS
+        run: |
+          docker build -f src/StatPorteria.Server/Dockerfile -t stat-porteria-servidor:latest .
+          mkdir -p imagen
+          docker save stat-porteria-servidor:latest -o imagen/stat-porteria-servidor.tar
+          cp servidor/docker-compose.yml servidor/INSTALAR.md imagen/
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: STAT-Servidor-NAS
+          path: imagen/

@@ -1,0 +1,174 @@
+using Npgsql;
+
+namespace StatPorteria.Server.Datos;
+
+/// <summary>Conexión a PostgreSQL y migraciones del esquema (tabla esquema_version).</summary>
+public sealed class BaseServidor(NpgsqlDataSource fuente)
+{
+    public NpgsqlDataSource Fuente { get; } = fuente;
+
+    public async Task<NpgsqlConnection> AbrirAsync(CancellationToken ct = default) =>
+        await Fuente.OpenConnectionAsync(ct);
+
+    // Cada migración se aplica una sola vez y en orden. Nunca se edita una ya publicada: se agrega otra.
+    private static readonly string[] Migraciones =
+    [
+        """
+        CREATE TABLE edificios (
+            id          uuid PRIMARY KEY,
+            nombre      text NOT NULL,
+            nit         text,
+            contacto    text,
+            activo      boolean NOT NULL DEFAULT true,
+            creado      timestamptz NOT NULL DEFAULT now(),
+            actualizado timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX ux_edificios_nombre ON edificios (lower(nombre)) WHERE activo;
+
+        CREATE TABLE operadores (
+            id              bigserial PRIMARY KEY,
+            usuario         text NOT NULL UNIQUE,
+            nombre          text NOT NULL,
+            pass_hash       text NOT NULL,
+            activo          boolean NOT NULL DEFAULT true,
+            intentos        int NOT NULL DEFAULT 0,
+            bloqueado_hasta timestamptz,
+            ultimo_ingreso  timestamptz,
+            creado          timestamptz NOT NULL DEFAULT now()
+        );
+
+        CREATE TABLE sesiones (
+            token_hash  bytea PRIMARY KEY,
+            operador_id bigint NOT NULL REFERENCES operadores(id),
+            creada      timestamptz NOT NULL DEFAULT now(),
+            expira      timestamptz NOT NULL
+        );
+        CREATE INDEX ix_sesiones_expira ON sesiones (expira);
+
+        CREATE TABLE licencias (
+            id              uuid PRIMARY KEY,
+            edificio_id     uuid NOT NULL REFERENCES edificios(id),
+            puestos         int NOT NULL CHECK (puestos BETWEEN 1 AND 50),
+            vence           date NOT NULL,
+            estado          text NOT NULL CHECK (estado IN ('activa', 'suspendida')),
+            codigo_hash     bytea NOT NULL UNIQUE,
+            nota            text,
+            creada          timestamptz NOT NULL DEFAULT now(),
+            actualizada     timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX ix_licencias_edificio ON licencias (edificio_id);
+
+        CREATE TABLE puestos (
+            id              uuid PRIMARY KEY,
+            licencia_id     uuid NOT NULL REFERENCES licencias(id),
+            nombre          text NOT NULL,
+            token_hash      bytea NOT NULL UNIQUE,
+            activo          boolean NOT NULL DEFAULT true,
+            activado        timestamptz NOT NULL DEFAULT now(),
+            ultimo_contacto timestamptz
+        );
+        CREATE INDEX ix_puestos_licencia ON puestos (licencia_id);
+
+        CREATE TABLE auditoria (
+            id          bigserial PRIMARY KEY,
+            operador_id bigint REFERENCES operadores(id),
+            edificio_id uuid REFERENCES edificios(id),
+            accion      text NOT NULL,
+            detalle     text,
+            en          timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE INDEX ix_auditoria_en ON auditoria (en DESC);
+
+        -- Clave privada con que el servidor firma las licencias (cifrada con STAT_CLAVE_MAESTRA).
+        CREATE TABLE claves (
+            nombre  text PRIMARY KEY,
+            valor   bytea NOT NULL,
+            creada  timestamptz NOT NULL DEFAULT now()
+        );
+        """,
+    ];
+
+    public async Task MigrarAsync(CancellationToken ct = default)
+    {
+        await using var c = await AbrirAsync(ct);
+        await using (var cmd = new NpgsqlCommand(
+            "CREATE TABLE IF NOT EXISTS esquema_version (version int PRIMARY KEY, aplicada timestamptz NOT NULL DEFAULT now())", c))
+            await cmd.ExecuteNonQueryAsync(ct);
+
+        for (var i = 0; i < Migraciones.Length; i++)
+        {
+            var version = i + 1;
+            await using var tx = await c.BeginTransactionAsync(ct);
+            // Bloqueo para que dos instancias no migren a la vez.
+            await using (var lk = new NpgsqlCommand("SELECT pg_advisory_xact_lock(7701)", c, tx))
+                await lk.ExecuteNonQueryAsync(ct);
+            await using (var q = new NpgsqlCommand("SELECT 1 FROM esquema_version WHERE version = $1", c, tx))
+            {
+                q.Parameters.AddWithValue(version);
+                if (await q.ExecuteScalarAsync(ct) is not null)
+                {
+                    await tx.CommitAsync(ct);
+                    continue;
+                }
+            }
+            await using (var m = new NpgsqlCommand(Migraciones[i], c, tx))
+                await m.ExecuteNonQueryAsync(ct);
+            await using (var v = new NpgsqlCommand("INSERT INTO esquema_version(version) VALUES ($1)", c, tx))
+            {
+                v.Parameters.AddWithValue(version);
+                await v.ExecuteNonQueryAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+        }
+    }
+
+    /// <summary>Espera a que PostgreSQL acepte conexiones (en Docker puede tardar unos segundos al arrancar).</summary>
+    public async Task EsperarAsync(TimeSpan maximo, CancellationToken ct = default)
+    {
+        var limite = DateTime.UtcNow + maximo;
+        while (true)
+        {
+            try
+            {
+                await using var c = await AbrirAsync(ct);
+                return;
+            }
+            catch (NpgsqlException) when (DateTime.UtcNow < limite)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+        }
+    }
+
+    public sealed record EntradaAuditoria(DateTime En, string? Operador, string? Edificio, string Accion, string? Detalle);
+
+    public async Task<IReadOnlyList<EntradaAuditoria>> AuditoriaAsync(int limite, CancellationToken ct = default)
+    {
+        await using var c = await AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            """
+            SELECT a.en, o.usuario, e.nombre, a.accion, a.detalle
+            FROM auditoria a LEFT JOIN operadores o ON o.id = a.operador_id LEFT JOIN edificios e ON e.id = a.edificio_id
+            ORDER BY a.id DESC LIMIT $1
+            """, c);
+        q.Parameters.AddWithValue(Math.Clamp(limite, 1, 1000));
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var list = new List<EntradaAuditoria>();
+        while (await r.ReadAsync(ct))
+            list.Add(new EntradaAuditoria(r.GetDateTime(0), r.IsDBNull(1) ? null : r.GetString(1),
+                r.IsDBNull(2) ? null : r.GetString(2), r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4)));
+        return list;
+    }
+
+    public async Task AuditarAsync(NpgsqlConnection c, NpgsqlTransaction? tx, long? operadorId, Guid? edificioId,
+        string accion, string? detalle, CancellationToken ct = default)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "INSERT INTO auditoria(operador_id, edificio_id, accion, detalle) VALUES ($1, $2, $3, $4)", c, tx);
+        cmd.Parameters.AddWithValue((object?)operadorId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue((object?)edificioId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue(accion);
+        cmd.Parameters.AddWithValue((object?)detalle ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+}

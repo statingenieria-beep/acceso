@@ -1,0 +1,62 @@
+# STAT Portería · servidor para el NAS (Synology Container Manager → Proyecto).
+# No necesita archivo .env: el servidor genera sus claves y el primer usuario se crea en el panel web.
+name: stat-porteria
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stat
+      POSTGRES_USER: stat
+      # Solo la usan los contenedores de este proyecto: la base de datos no tiene puertos abiertos.
+      POSTGRES_PASSWORD: stat-interna
+    volumes:
+      # Volumen de Docker (no carpeta compartida): evita los problemas de permisos de PostgreSQL en Synology.
+      - datos-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stat -d stat"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  servidor:
+    image: stat-porteria-servidor:latest
+    pull_policy: never   # la imagen se importa desde el archivo que genera GitHub
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STAT_DB: Host=db;Database=stat;Username=stat;Password=stat-interna
+      STAT_DATOS: /datos
+    volumes:
+      - datos-servidor:/datos
+    ports:
+      - "8090:8080"
+
+  # Copia diaria de la base de datos y de la clave del servidor en la carpeta "copias". Conserva 30 días.
+  copias:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: stat-interna
+    volumes:
+      - ./copias:/copias
+      - datos-servidor:/datos:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        while true;
+        do pg_dump -h db -U stat -d stat | gzip > /copias/stat-`date +%Y%m%d`.sql.gz;
+        cp /datos/clave-maestra.txt /copias/clave-maestra.txt 2>/dev/null;
+        ls -1t /copias/stat-*.sql.gz | tail -n +31 | xargs -r rm -f;
+        sleep 86400;
+        done
+
+volumes:
+  datos-postgres:
+  datos-servidor:
