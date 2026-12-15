@@ -11,7 +11,11 @@ namespace StatPorteria.Server.Sincronizacion;
 
 public sealed record CambioEntrante(string? Tabla, long Id, JsonElement? Datos);
 
-public sealed record SolicitudSubida(List<CambioEntrante>? Cambios);
+public sealed record ResultadoEntrante(long Id, string? Error);
+
+public sealed record SolicitudSubida(List<CambioEntrante>? Cambios, List<ResultadoEntrante>? Aplicados);
+
+public sealed record ComandoSaliente(long Id, string Tipo, long UsuarioLocal, JsonElement Datos);
 
 public enum ResultadoSubida { Aceptada, PuestoDesconocido, LicenciaNoVigente }
 
@@ -23,19 +27,21 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
 
     private static readonly HashSet<string> Tablas = [.. SincronizacionService.Tablas];
 
-    public async Task<(ResultadoSubida Resultado, int Recibidos, LicenciaFirmada? Licencia, string? Mensaje)> SubirAsync(
-        string? token, IReadOnlyList<CambioEntrante>? cambios, CancellationToken ct = default)
+    public async Task<(ResultadoSubida Resultado, int Recibidos, LicenciaFirmada? Licencia, string? Mensaje, IReadOnlyList<ComandoSaliente> Comandos)> SubirAsync(
+        string? token, IReadOnlyList<CambioEntrante>? cambios, IReadOnlyList<ResultadoEntrante>? aplicados = null,
+        string? versionPrograma = null, CancellationToken ct = default)
     {
+        if (aplicados is { Count: > 500 }) throw new ValidationException("Demasiados resultados.");
         var lista = Validar(cambios);
 
         // Renueva la licencia firmada (y anota el último contacto). Si el token no sirve, el puesto no existe o se desactivó.
         if (await licencias.LicenciaDePuestoAsync(token, ct) is not { } firmada)
-            return (ResultadoSubida.PuestoDesconocido, 0, null, "Puesto no activado o desactivado.");
+            return (ResultadoSubida.PuestoDesconocido, 0, null, "Puesto no activado o desactivado.", []);
         var datos = JsonSerializer.Deserialize<DatosLicencia>(firmada.Datos, LicenciasService.Json)!;
         if (datos.Estado != "activa")
-            return (ResultadoSubida.LicenciaNoVigente, 0, firmada, "La licencia está suspendida. Comunícate con STAT.");
+            return (ResultadoSubida.LicenciaNoVigente, 0, firmada, "La licencia está suspendida. Comunícate con STAT.", []);
         if (datos.Vence < licencias.Hoy())
-            return (ResultadoSubida.LicenciaNoVigente, 0, firmada, "La licencia está vencida. Comunícate con STAT para renovarla.");
+            return (ResultadoSubida.LicenciaNoVigente, 0, firmada, "La licencia está vencida. Comunícate con STAT para renovarla.", []);
 
         await using var c = await db.AbrirAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -55,13 +61,33 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
             cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Jsonb, Value = lista.Select(x => (object?)x.Json ?? DBNull.Value).ToArray() });
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        await using (var u = new NpgsqlCommand("UPDATE puestos SET ultima_sync = now() WHERE id = $1", c, tx))
+        await using (var u = new NpgsqlCommand("UPDATE puestos SET ultima_sync = now(), programa_version = $2 WHERE id = $1", c, tx))
         {
             u.Parameters.AddWithValue(datos.PuestoId);
+            u.Parameters.AddWithValue(VersionValida(versionPrograma) ?? (object)DBNull.Value);
             await u.ExecuteNonQueryAsync(ct);
         }
+        // Resultados de comandos que el PC ya aplicó (solo los de este puesto).
+        foreach (var a in aplicados ?? [])
+        {
+            await using var m = new NpgsqlCommand(
+                "UPDATE comandos_puesto SET aplicado = now(), error = $3 WHERE id = $1 AND puesto_id = $2 AND aplicado IS NULL", c, tx);
+            m.Parameters.AddWithValue(a.Id);
+            m.Parameters.AddWithValue(datos.PuestoId);
+            m.Parameters.AddWithValue(a.Error is { } e ? (e.Length > 300 ? e[..300] : e) : DBNull.Value);
+            await m.ExecuteNonQueryAsync(ct);
+        }
+        var comandos = new List<ComandoSaliente>();
+        await using (var q = new NpgsqlCommand(
+            "SELECT id, tipo, usuario_local, datos FROM comandos_puesto WHERE puesto_id = $1 AND aplicado IS NULL ORDER BY id LIMIT 50", c, tx))
+        {
+            q.Parameters.AddWithValue(datos.PuestoId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                comandos.Add(new ComandoSaliente(r.GetInt64(0), r.GetString(1), r.GetInt64(2), JsonDocument.Parse(r.GetString(3)).RootElement.Clone()));
+        }
         await tx.CommitAsync(ct);
-        return (ResultadoSubida.Aceptada, lista.Count, firmada, null);
+        return (ResultadoSubida.Aceptada, lista.Count, firmada, null, comandos);
     }
 
     /// <summary>Cuántos registros vigentes hay por tabla para un edificio (para el panel).</summary>
@@ -78,6 +104,10 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
     }
 
     private sealed record Fila(string Tabla, long Id, string? Json);
+
+    /// <summary>Solo números y puntos (la cabecera la escribe el cliente).</summary>
+    private static string? VersionValida(string? v) =>
+        v is { Length: > 0 and <= 20 } && v.All(ch => char.IsAsciiDigit(ch) || ch == '.') ? v : null;
 
     private static List<Fila> Validar(IReadOnlyList<CambioEntrante>? cambios)
     {

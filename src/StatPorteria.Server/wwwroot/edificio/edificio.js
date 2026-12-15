@@ -69,11 +69,43 @@ async function mostrarPanel() {
   $('sesion').hidden = false;
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
+  pintarYo(yo);
+  await cargarResumen();
+  await cargarVisitas();
+  iniciarActualizacion();
+}
+
+function pintarYo(yo) {
   $('sync').textContent = yo.ultimaSync
     ? `Datos de ${yo.puesto} · actualizados ${cuando(yo.ultimaSync)}`
     : `Todavía no llegan datos de ${yo.puesto}`;
-  await cargarResumen();
-  await cargarVisitas();
+  const aviso = $('d-aviso-version');
+  aviso.hidden = yo.recibeCambios || !yo.ultimaSync;
+  aviso.textContent = `El programa de ${yo.puesto} es una versión anterior` + (yo.programa ? ` (${yo.programa})` : '')
+    + ' que no recibe cambios del panel. Actualiza el programa en ese PC para que se apliquen.';
+}
+
+// Cada minuto: contadores, hora de la última sincronización y estado de los cambios (si se ve el directorio).
+let reloj = null;
+function iniciarActualizacion() {
+  if (reloj) return;
+  reloj = setInterval(async () => {
+    if (document.hidden || $('vista-panel').hidden) return;
+    try {
+      pintarYo(await api('GET', '/yo'));
+      await cargarResumen();
+      if (!$('p-directorio').hidden) {
+        const nuevos = await api('GET', '/cambios');
+        const cambio = JSON.stringify(nuevos.map((c) => [c.id, c.aplicado])) !== JSON.stringify(cambios.map((c) => [c.id, c.aplicado]));
+        if (cambio) {
+          // Algo se aplicó: el directorio también cambió. No se repinta si hay una ventana abierta.
+          cambios = nuevos;
+          pintarCambios();
+          if (!document.querySelector('dialog[open]')) { directorio = await api('GET', '/directorio'); pintarDirectorio(); }
+        }
+      }
+    } catch { /* se reintenta en el siguiente minuto */ }
+  }, 60000);
 }
 
 $('form-login').addEventListener('submit', async (ev) => {
@@ -145,10 +177,19 @@ async function cargarCorrespondencia() {
 }
 
 let directorio = [];
+let cambios = [];
 
 async function cargarDirectorio() {
-  directorio = await api('GET', '/directorio');
+  [directorio, cambios] = await Promise.all([api('GET', '/directorio'), api('GET', '/cambios')]);
   pintarDirectorio();
+  pintarCambios();
+}
+
+function boton(texto, fn, clase = 'sec peq') {
+  const b = el('button', texto, clase);
+  b.type = 'button';
+  b.addEventListener('click', () => intentar(fn));
+  return b;
 }
 
 function pintarDirectorio() {
@@ -161,16 +202,122 @@ function pintarDirectorio() {
     if (!coincide) continue;
     n++;
     const li = el('li');
-    li.append(celda(p.destino, `${p.contactos.length} contacto(s)`));
+    const cab = el('div', null, 'cab');
+    cab.append(el('strong', p.destino),
+      boton('+ Contacto', () => abrirContacto(p)),
+      boton('Editar', () => abrirDestino(p)),
+      boton('Desactivar', () => desactivar('destinos', p.id, `¿Desactivar ${p.destino}? Portería ya no podrá elegirlo como destino.`)));
+    li.append(cab);
+    const sub = el('ul', null, 'contactos');
     for (const c of p.contactos) {
+      const fila = el('li');
       const avisos = [c.whatsapp && 'WhatsApp', c.avisoCorreo && 'correo'].filter(Boolean).join(' y ');
-      li.append(celda(c.nombre, `${c.tipo} · ${c.telefono}` + (avisos ? ` · avisos por ${avisos}` : '')));
+      fila.append(celda(c.nombre, `${c.tipo} · ${c.telefono}` + (c.correo ? ` · ${c.correo}` : '') + (avisos ? ` · avisos por ${avisos}` : '')),
+        boton('Editar', () => abrirContacto(p, c)),
+        boton('Desactivar', () => desactivar('contactos', c.id, `¿Desactivar a ${c.nombre}?`)));
+      sub.append(fila);
     }
+    if (p.contactos.length === 0) { const v = el('li'); v.append(el('span', 'Sin contactos.', 'gris')); sub.append(v); }
+    li.append(sub);
     ul.append(li);
   }
-  vacio(ul, 'Sin resultados.');
+  vacio(ul, directorio.length ? 'Sin resultados.' : 'Todavía no hay apartamentos ni oficinas.');
   $('d-conteo').textContent = `${n} destino(s)`;
 }
+
+function pintarCambios() {
+  const ul = $('d-cambios-lista');
+  ul.replaceChildren();
+  // Se muestran los pendientes, los que fallaron y los aplicados de las últimas 24 horas.
+  const limite = Date.now() - 24 * 3600 * 1000;
+  for (const c of cambios) {
+    if (c.aplicado && !c.error && new Date(c.aplicado).getTime() < limite) continue;
+    const li = el('li');
+    const [txt, clase] = !c.aplicado ? ['Esperando a portería', 'ambar'] : c.error ? ['No se aplicó', 'rojo'] : ['Aplicado', 'verde'];
+    li.append(el('span', txt, 'etiqueta ' + clase), el('span', c.descripcion),
+      el('span', c.error ? c.error : `${c.usuario} · ${cuando(c.creado)}`, 'gris'));
+    ul.append(li);
+  }
+  $('d-cambios').hidden = ul.children.length === 0;
+}
+
+async function enviarCambio(ruta, cuerpo) {
+  await api('POST', ruta, cuerpo);
+  cambios = await api('GET', '/cambios');
+  pintarCambios();
+}
+
+async function desactivar(tipo, id, pregunta) {
+  if (!window.confirm(pregunta)) return;
+  await enviarCambio(`/${tipo}/${id}/desactivar`);
+}
+
+// ---------- Formularios del directorio ----------
+
+let editandoDestino = null;
+let editandoContacto = null;
+
+function abrirDestino(p) {
+  editandoDestino = p || null;
+  $('fd-titulo').textContent = p ? `Editar ${p.destino}` : 'Agregar apartamento u oficina';
+  $('fd-tipo').value = String(p ? p.tipo : 1);
+  $('fd-nombre').value = p ? p.nombre : '';
+  $('fd-error').textContent = '';
+  $('dlg-destino').showModal();
+  $('fd-nombre').focus();
+}
+
+function abrirContacto(p, c) {
+  editandoContacto = { destino: p, contacto: c || null };
+  $('fc-titulo').textContent = c ? `Editar a ${c.nombre}` : 'Agregar contacto';
+  $('fc-destino').textContent = p.destino;
+  $('fc-tipo').value = String(c ? c.tipoId : 1);
+  $('fc-nombre').value = c ? c.nombre : '';
+  $('fc-telefono').value = c ? c.telefono : '';
+  $('fc-correo').value = c && c.correo ? c.correo : '';
+  $('fc-whatsapp').checked = c ? c.whatsapp : false;
+  $('fc-aviso-correo').checked = c ? c.avisoCorreo : false;
+  $('fc-error').textContent = '';
+  $('dlg-contacto').showModal();
+  $('fc-nombre').focus();
+}
+
+for (const b of document.querySelectorAll('[data-cerrar]')) b.addEventListener('click', () => b.closest('dialog').close());
+
+async function guardarDialogo(ev, dialogo, error, fn) {
+  ev.preventDefault();
+  $(error).textContent = '';
+  const enviar = $(dialogo).querySelector('button[type=submit]');
+  enviar.disabled = true;
+  try {
+    await fn();
+    $(dialogo).close();
+  } catch (e) { $(error).textContent = e.message; } finally { enviar.disabled = false; }
+}
+
+$('form-destino').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-destino', 'fd-error', () =>
+  enviarCambio('/destinos', {
+    id: editandoDestino ? editandoDestino.id : null,
+    tipo: Number($('fd-tipo').value),
+    nombre: $('fd-nombre').value,
+  })));
+
+$('form-contacto').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-contacto', 'fc-error', () => {
+  if ($('fc-aviso-correo').checked && !$('fc-correo').value.trim()) throw new Error('Para avisar por correo escribe el correo.');
+  const { destino, contacto } = editandoContacto;
+  return enviarCambio('/contactos', {
+    id: contacto ? contacto.id : null,
+    destinoId: destino.id,
+    tipo: Number($('fc-tipo').value),
+    nombre: $('fc-nombre').value,
+    telefono: $('fc-telefono').value,
+    correo: $('fc-correo').value,
+    whatsapp: $('fc-whatsapp').checked,
+    avisoCorreo: $('fc-aviso-correo').checked,
+  });
+}));
+
+$('d-nuevo').addEventListener('click', () => abrirDestino());
 
 // ---------- Pestañas y filtros ----------
 

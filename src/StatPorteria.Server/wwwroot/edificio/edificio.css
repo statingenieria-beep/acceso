@@ -13,3 +13,30 @@ label.check input { width: auto; }
 .etiqueta.verde { background: #E3F4E8; color: var(--verde); }
 .etiqueta.ambar { background: #FDEFD9; color: #8A4B08; }
 .peq { font-size: 13px; margin-top: 12px; }
+.sinmargen { margin-top: 0; }
+.dir { list-style: none; margin: 0; padding: 0; }
+.dir > li { padding: 12px 4px; border-top: 1px solid var(--linea); }
+.dir .cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dir .cab strong { font-size: 16px; color: var(--navy); margin-right: auto; }
+.dir .contactos { list-style: none; margin: 6px 0 0; padding: 0 0 0 14px; border-left: 3px solid var(--linea); }
+.dir .contactos li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
+.dir .contactos li > div { margin-right: auto; min-width: 220px; }
+.dir .contactos li div strong { display: block; }
+.dir .contactos li div span { display: block; color: var(--gris); font-size: 13px; }
+.dir .pendiente { font-size: 12px; color: #8A4B08; }
+.cambios { background: #F6F9FC; border: 1px solid var(--linea); border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; }
+.cambios h3 { margin: 0; font-size: 15px; }
+.cambios ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.cambios li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 4px 0; font-size: 14px; }
+.cambios li .gris { font-size: 13px; }
+.etiqueta.rojo { background: #FDE2E2; color: #B91C1C; }
+dialog { border: 0; border-radius: 14px; padding: 22px; width: min(440px, 92vw); box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+dialog::backdrop { background: rgba(15, 30, 50, .45); }
+dialog h2 { margin: 0 0 6px; }
+dialog select { width: 100%; }
+dialog label.check { margin-top: 10px; }
+dialog .botones { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+dialog .botones button { margin-top: 0; }
+dialog select { border: 2px solid var(--borde); border-radius: 10px; padding: 9px 11px; font: inherit; background: #fff; }
+dialog label:not(.check) { display: block; margin-top: 10px; }
+.aviso { background: #FDEFD9; color: #8A4B08; border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }

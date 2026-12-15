@@ -122,6 +122,25 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
             bloqueado_hasta timestamptz
         );
         """,
+
+        // 4: cambios hechos en el panel web del edificio que el PC de portería debe aplicar (p. ej. el directorio).
+        """
+        CREATE TABLE comandos_puesto (
+            id            bigserial PRIMARY KEY,
+            puesto_id     uuid   NOT NULL REFERENCES puestos(id),
+            tipo          text   NOT NULL,
+            datos         jsonb  NOT NULL,
+            usuario_local bigint NOT NULL,
+            usuario       text   NOT NULL,
+            creado        timestamptz NOT NULL DEFAULT now(),
+            aplicado      timestamptz,
+            error         text
+        );
+        CREATE INDEX ix_comandos_pendientes ON comandos_puesto (puesto_id, id) WHERE aplicado IS NULL;
+        """,
+
+        // 5: versión del programa de portería de cada puesto (los anteriores a 1.2.0 no la envían).
+        "ALTER TABLE puestos ADD COLUMN programa_version text;",
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

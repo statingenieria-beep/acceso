@@ -86,6 +86,9 @@ internal sealed class DirectorioPage : UserControl
 
     private bool EnContactos => _tabs.SelectedIndex == 0;
 
+    /// <summary>Vuelve a leer el directorio (al entrar a la pantalla o cuando llegan cambios del panel web).</summary>
+    public void Refrescar() => Recargar();
+
     private void Recargar()
     {
         var incluir = _desactivados.Checked;

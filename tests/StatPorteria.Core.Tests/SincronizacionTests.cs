@@ -189,6 +189,55 @@ public class SincronizacionTests : IDisposable
         Assert.Equal(ServidorFalso.Token, _t.Db.Cifrador.DescifrarTexto(guardado));
     }
 
+    [Fact]
+    public async Task Aplica_cambios_del_panel_web_una_sola_vez_y_los_envia_de_vuelta()
+    {
+        await Activar();
+        await _sync.SincronizarAsync(_servidor);
+        _servidor.Recibidos.Clear();
+        _servidor.Encolar(1, "destino.guardar", _t.Admin.Id, new { tipo = 1, nombre = "Torre B - 202" });
+        _servidor.Encolar(2, "contacto.guardar", _t.Admin.Id, new
+        {
+            id = _ana.Id, destinoId = _apto.Id, tipo = 1, nombre = "Ana Pérez Ruiz", telefono = "3009998877", whatsapp = true,
+        });
+
+        var r = await _sync.SincronizarAsync(_servidor);
+
+        Assert.Null(r.Error);
+        Assert.Equal(2, r.Aplicados); // el programa refresca la pantalla abierta
+        var dir = new DirectorioService(_t.Db, _t.Admin);
+        Assert.Contains(dir.ListarDestinos(), p => p.Label == "Torre B - 202");
+        Assert.Equal("Ana Pérez Ruiz", dir.ListarContactos().Single(c => c.Id == _ana.Id).FullName);
+        Assert.Equal([1L, 2L], _servidor.Informados.Select(x => x.Id).Order());
+        Assert.All(_servidor.Informados, x => Assert.Null(x.Error));
+        // Lo aplicado vuelve al servidor como datos normales.
+        Assert.Contains(_servidor.Recibidos, c => c.Tabla == "places" && (string?)c.Datos?["label"] == "Torre B - 202");
+
+        // Si el servidor lo reenvía (no recibió el resultado), no se duplica: solo se vuelve a informar.
+        _servidor.PorEnviarIds.Add(1);
+        _servidor.Informados.Clear();
+        Assert.Equal(0, (await _sync.SincronizarAsync(_servidor)).Aplicados);
+        Assert.Single(dir.ListarDestinos(), p => p.Label == "Torre B - 202");
+        Assert.Contains(_servidor.Informados, x => x.Id == 1);
+    }
+
+    [Fact]
+    public async Task Cambio_invalido_o_de_quien_no_es_administrador_se_informa_con_error()
+    {
+        await Activar();
+        _servidor.Encolar(10, "destino.guardar", _t.Vigilante.Id, new { tipo = 1, nombre = "Torre C - 1" });
+        _servidor.Encolar(11, "destino.guardar", _t.Admin.Id, new { tipo = 1, nombre = "Torre A - 501" }); // ya existe
+        _servidor.Encolar(12, "algo.raro", _t.Admin.Id, new { });
+
+        await _sync.SincronizarAsync(_servidor);
+
+        var porId = _servidor.Informados.ToDictionary(x => x.Id, x => x.Error);
+        Assert.Contains("administrador", porId[10]);
+        Assert.NotNull(porId[11]);
+        Assert.Contains("Actualiza", porId[12]);
+        Assert.DoesNotContain(new DirectorioService(_t.Db, _t.Admin).ListarDestinos(), p => p.Label == "Torre C - 1");
+    }
+
     [Theory]
     [InlineData("192.168.1.50:8090", "http://192.168.1.50:8090")]
     [InlineData(" https://porteria.stat.co/ ", "https://porteria.stat.co")]
@@ -222,7 +271,29 @@ public class SincronizacionTests : IDisposable
         public Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default) =>
             Task.FromResult(new RespuestaActivacion(Token, Licencia()));
 
-        public Task<LicenciaFirmada> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, CancellationToken ct = default)
+        public Queue<ComandoRemoto> PorEnviar { get; } = new();
+        public List<ResultadoComando> Informados { get; } = [];
+
+        public Task<RespuestaSubida> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, IReadOnlyList<ResultadoComando> aplicados,
+            CancellationToken ct = default)
+        {
+            var r = Subir(token, cambios);
+            Informados.AddRange(aplicados);
+            foreach (var a in aplicados) PorEnviarIds.Remove(a.Id);
+            var comandos = PorEnviar.Where(x => PorEnviarIds.Contains(x.Id)).ToList();
+            return Task.FromResult(new RespuestaSubida(r, comandos));
+        }
+
+        /// <summary>Comandos que el servidor sigue enviando hasta recibir su resultado.</summary>
+        public HashSet<long> PorEnviarIds { get; } = [];
+
+        public void Encolar(long id, string tipo, long usuario, object datos)
+        {
+            PorEnviar.Enqueue(new ComandoRemoto(id, tipo, usuario, JsonSerializer.SerializeToElement(datos)));
+            PorEnviarIds.Add(id);
+        }
+
+        private LicenciaFirmada Subir(string token, IReadOnlyList<CambioSync> cambios)
         {
             if (SinRed) throw new HttpRequestException("sin red");
             Assert.Equal(Token, token);
@@ -246,7 +317,7 @@ public class SincronizacionTests : IDisposable
                 }
                 Recibidos.Add(new CambioSync(c.GetProperty("tabla").GetString()!, c.GetProperty("id").GetInt64(), datos));
             }
-            return Task.FromResult(Licencia());
+            return Licencia();
         }
 
         private LicenciaFirmada Licencia()

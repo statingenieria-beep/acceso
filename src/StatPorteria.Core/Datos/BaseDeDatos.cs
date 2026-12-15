@@ -223,6 +223,17 @@ public sealed class BaseDeDatos
         CREATE TRIGGER sync_users_u AFTER UPDATE OF username, full_name, role, pass_hash, must_change, active ON users BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('users', NEW.id); END;
         CREATE TRIGGER sync_users_d AFTER DELETE ON users BEGIN INSERT INTO sync_changes(tbl, row_id) VALUES ('users', OLD.id); END;
         """,
+
+        // 7: cambios hechos desde el panel web que el servidor envía a este PC (p. ej. el directorio).
+        // Se anota cada uno al aplicarlo para no repetirlo y para informar el resultado al servidor.
+        """
+        CREATE TABLE sync_applied (
+            cmd_id    INTEGER PRIMARY KEY,
+            error     TEXT,
+            reported  INTEGER NOT NULL DEFAULT 0,
+            at        TEXT    NOT NULL
+        );
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

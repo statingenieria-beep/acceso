@@ -54,7 +54,7 @@ public static class ApiEdificio
         {
             var a = Actual(ctx);
             await using var c = await db.AbrirAsync(ct);
-            await using var q = new NpgsqlCommand("SELECT ultima_sync, nombre FROM puestos WHERE id = $1", c);
+            await using var q = new NpgsqlCommand("SELECT ultima_sync, nombre, programa_version FROM puestos WHERE id = $1", c);
             q.Parameters.AddWithValue(a.PuestoId);
             await using var r = await q.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
@@ -63,6 +63,9 @@ public static class ApiEdificio
                 a.Usuario, a.Nombre, a.Edificio,
                 puesto = r.GetString(1),
                 ultimaSync = r.IsDBNull(0) ? (DateTime?)null : r.GetDateTime(0),
+                programa = r.IsDBNull(2) ? null : r.GetString(2),
+                // Los programas anteriores a 1.2.0 no envían versión ni aplican cambios del panel.
+                recibeCambios = !r.IsDBNull(2) && Version.TryParse(r.GetString(2), out var v) && v >= new Version(1, 2, 0),
             });
         });
 
@@ -112,14 +115,25 @@ public static class ApiEdificio
             var contactos = dir.ListarContactos().ToLookup(c => c.PlaceId);
             return Results.Ok(dir.ListarDestinos().Select(p => new
             {
-                p.Id, destino = p.DisplayName,
+                p.Id, destino = p.DisplayName, tipo = (int)p.Kind, nombre = p.Label,
                 contactos = contactos[p.Id].Select(c => new
                 {
-                    c.Id, nombre = c.FullName, tipo = c.Kind.ToString(), telefono = c.Phone, correo = c.Email,
+                    c.Id, nombre = c.FullName, tipo = c.Kind.ToString(), tipoId = (int)c.Kind, telefono = c.Phone, correo = c.Email,
                     whatsapp = c.WhatsAppOptIn, avisoCorreo = c.EmailOptIn,
                 }),
             }));
         });
+
+        // ---------- Cambios al directorio (los aplica el PC de portería en su próxima sincronización) ----------
+        g.MapPost("/destinos", async (SolicitudDestino s, CambiosWeb cw, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { id = await cw.GuardarDestinoAsync(Actual(ctx), s, ct) }));
+        g.MapPost("/destinos/{id:long}/desactivar", async (long id, CambiosWeb cw, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { id = await cw.DesactivarDestinoAsync(Actual(ctx), id, ct) }));
+        g.MapPost("/contactos", async (SolicitudContacto s, CambiosWeb cw, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { id = await cw.GuardarContactoAsync(Actual(ctx), s, ct) }));
+        g.MapPost("/contactos/{id:long}/desactivar", async (long id, CambiosWeb cw, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { id = await cw.DesactivarContactoAsync(Actual(ctx), id, ct) }));
+        g.MapGet("/cambios", async (CambiosWeb cw, HttpContext ctx, CancellationToken ct) => Results.Ok(await cw.RecientesAsync(Actual(ctx), ct)));
 
         g.MapGet("/reporte", async (int anio, int mes, bool? pruebas, HttpContext ctx, PorteriaVirtual pv, BaseServidor bs, CancellationToken ct) =>
         {

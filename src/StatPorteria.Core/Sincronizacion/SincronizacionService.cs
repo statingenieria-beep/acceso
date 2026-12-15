@@ -13,7 +13,8 @@ public sealed record EstadoSync(
     bool Activado, string? Url, DatosLicencia? Licencia, EstadoLicencia EstadoLicencia,
     DateTime? UltimaSync, string? UltimoError, int Pendientes);
 
-public sealed record ResultadoSync(int Enviados, int Pendientes, string? Error);
+/// <param name="Aplicados">Cambios del panel web que se aplicaron en este PC (para refrescar la pantalla).</param>
+public sealed record ResultadoSync(int Enviados, int Pendientes, string? Error, int Aplicados = 0);
 
 /// <summary>
 /// Envía al servidor los cambios hechos en este PC (directorio, visitas, correspondencia y usuarios).
@@ -137,6 +138,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
         using var tx = c.BeginTransaction();
         Sql.Exec(c, tx, "DELETE FROM sync_settings");
         Sql.Exec(c, tx, "DELETE FROM sync_changes");
+        Sql.Exec(c, tx, "DELETE FROM sync_applied");
         Auditar(c, tx, actor, "PC desvinculado del servidor", null);
         tx.Commit();
     }
@@ -182,24 +184,30 @@ public sealed class SincronizacionService(BaseDeDatos db)
     {
         if (!await _enCurso.WaitAsync(0, ct)) return new ResultadoSync(0, ObtenerEstado().Pendientes, null);
         var enviados = 0;
+        var nuevos = 0;
         try
         {
             var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
             if (token is null) return new ResultadoSync(0, 0, "Este PC no está activado en el servidor.");
 
-            // Al menos una llamada aunque no haya cambios, para renovar la licencia.
+            // Al menos una llamada aunque no haya cambios, para renovar la licencia y recibir cambios del panel web.
             for (var vuelta = 0; vuelta < 200; vuelta++)
             {
                 var (hasta, cambios) = LeerLote();
-                var licencia = await servidor.SubirAsync(token, cambios, ct);
-                GuardarLicencia(licencia);
-                if (cambios.Count == 0) break;
-                Confirmar(hasta);
+                var informar = ResultadosPorInformar();
+                var respuesta = await servidor.SubirAsync(token, cambios, informar, ct);
+                GuardarLicencia(respuesta.Licencia);
+                MarcarInformados(informar);
+                if (cambios.Count > 0) Confirmar(hasta);
                 enviados += cambios.Count;
+                var (aplicados, primeraVez) = AplicarComandos(respuesta.Comandos);
+                nuevos += primeraVez;
+                // Seguir mientras haya algo que enviar: cambios, resultados o lo que generaron los comandos.
+                if (cambios.Count == 0 && informar.Count == 0 && aplicados == 0) break;
             }
             Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));
             Guardar("ultimo_error", null);
-            return new ResultadoSync(enviados, ObtenerEstado().Pendientes, null);
+            return new ResultadoSync(enviados, ObtenerEstado().Pendientes, null, nuevos);
         }
         catch (RechazoServidorException e)
         {
@@ -239,6 +247,114 @@ public sealed class SincronizacionService(BaseDeDatos db)
         using var tx = c.BeginTransaction();
         Guardar(c, tx, "licencia_datos", licencia.Datos);
         Guardar(c, tx, "licencia_firma", licencia.Firma);
+        tx.Commit();
+    }
+
+    // ---------- Cambios que llegan del panel web ----------
+
+    /// <summary>Tipos de comando que este PC sabe aplicar.</summary>
+    public static readonly IReadOnlySet<string> TiposComando = new HashSet<string>
+    {
+        "destino.guardar", "destino.desactivar", "contacto.guardar", "contacto.desactivar",
+    };
+
+    /// <summary>
+    /// Aplica los comandos nuevos (una sola vez cada uno) y anota el resultado.
+    /// Devuelve cuántos hay por informar y cuántos se aplicaron bien por primera vez.
+    /// </summary>
+    public (int PorInformar, int Aplicados) AplicarComandos(IReadOnlyList<ComandoRemoto> comandos)
+    {
+        var n = 0;
+        var nuevos = 0;
+        foreach (var cmd in comandos)
+        {
+            using (var c = db.Abrir())
+            {
+                // Ya aplicado: el servidor no recibió el resultado, se vuelve a informar.
+                if (Sql.Exec(c, null, "UPDATE sync_applied SET reported = 0 WHERE cmd_id = $id", ("$id", cmd.Id)) > 0) { n++; continue; }
+            }
+            string? error = null;
+            try { Aplicar(cmd); }
+            catch (ValidationException e) { error = e.Message; }
+            catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+            {
+                error = "El cambio no tiene un formato válido.";
+            }
+            using (var c = db.Abrir())
+                Sql.Exec(c, null, "INSERT OR REPLACE INTO sync_applied(cmd_id, error, reported, at) VALUES ($id, $e, 0, $t)",
+                    ("$id", cmd.Id), ("$e", error), ("$t", BaseDeDatos.Ahora()));
+            n++;
+            if (error is null) nuevos++;
+        }
+        return (n, nuevos);
+    }
+
+    private void Aplicar(ComandoRemoto cmd)
+    {
+        var autor = AdministradorLocal(cmd.UsuarioLocal);
+        var dir = new Directorio.DirectorioService(db, autor);
+        var d = cmd.Datos;
+        static long? Id(System.Text.Json.JsonElement d) =>
+            d.TryGetProperty("id", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetInt64() : null;
+        static string Txt(System.Text.Json.JsonElement d, string k) =>
+            d.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString()! : "";
+        static bool Si(System.Text.Json.JsonElement d, string k) =>
+            d.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
+        static int Num(System.Text.Json.JsonElement d, string k) =>
+            d.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetInt32() : 0;
+
+        switch (cmd.Tipo)
+        {
+            case "destino.guardar":
+                dir.GuardarDestino(new Directorio.Place { Id = Id(d) ?? 0, Kind = (Directorio.PlaceKind)Num(d, "tipo"), Label = Txt(d, "nombre") });
+                break;
+            case "destino.desactivar":
+                dir.DesactivarDestino(Id(d) ?? throw new ValidationException("Falta el destino."));
+                break;
+            case "contacto.guardar":
+                dir.GuardarContacto(new Directorio.Contact
+                {
+                    Id = Id(d) ?? 0, PlaceId = d.GetProperty("destinoId").GetInt64(), Kind = (Directorio.ContactKind)Num(d, "tipo"),
+                    FullName = Txt(d, "nombre"), Phone = Txt(d, "telefono"), Email = Txt(d, "correo") is { Length: > 0 } e ? e : null,
+                    WhatsAppOptIn = Si(d, "whatsapp"), EmailOptIn = Si(d, "avisoCorreo"),
+                });
+                break;
+            case "contacto.desactivar":
+                dir.DesactivarContacto(Id(d) ?? throw new ValidationException("Falta el contacto."));
+                break;
+            default:
+                throw new ValidationException("Esta versión del programa no reconoce el cambio. Actualiza el programa de portería.");
+        }
+    }
+
+    /// <summary>El cambio se registra a nombre del administrador que lo hizo en la web, si sigue activo en este PC.</summary>
+    private Usuario AdministradorLocal(long id)
+    {
+        using var c = db.Abrir();
+        using var cmd = Sql.Command(c, null, "SELECT username, full_name FROM users WHERE id = $id AND active = 1 AND role = $r",
+            ("$id", id), ("$r", (int)Rol.Administrador));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) throw new ValidationException("Quien hizo el cambio ya no es administrador activo en la portería.");
+        return new Usuario(id, r.GetString(0), r.GetString(1), Rol.Administrador);
+    }
+
+    private List<ResultadoComando> ResultadosPorInformar()
+    {
+        using var c = db.Abrir();
+        using var cmd = Sql.Command(c, null, "SELECT cmd_id, error FROM sync_applied WHERE reported = 0 ORDER BY cmd_id LIMIT 200");
+        using var r = cmd.ExecuteReader();
+        var lista = new List<ResultadoComando>();
+        while (r.Read()) lista.Add(new ResultadoComando(r.GetInt64(0), r.NullableString(1)));
+        return lista;
+    }
+
+    private void MarcarInformados(IReadOnlyList<ResultadoComando> informados)
+    {
+        if (informados.Count == 0) return;
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        foreach (var x in informados)
+            Sql.Exec(c, tx, "UPDATE sync_applied SET reported = 1 WHERE cmd_id = $id", ("$id", x.Id));
         tx.Commit();
     }
 
