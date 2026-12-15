@@ -11,6 +11,14 @@ public sealed record CambioSync(string Tabla, long Id, IReadOnlyDictionary<strin
 
 public sealed record RespuestaActivacion(string Token, LicenciaFirmada Licencia);
 
+/// <summary>Cambio pedido desde el panel web para que este PC lo aplique (p. ej. editar el directorio).</summary>
+public sealed record ComandoRemoto(long Id, string Tipo, long UsuarioLocal, System.Text.Json.JsonElement Datos);
+
+/// <summary>Resultado de aplicar un comando, que se informa al servidor en el siguiente envío.</summary>
+public sealed record ResultadoComando(long Id, string? Error);
+
+public sealed record RespuestaSubida(LicenciaFirmada Licencia, IReadOnlyList<ComandoRemoto> Comandos);
+
 /// <summary>El servidor respondió, pero rechazó la solicitud (puesto desactivado, licencia suspendida, código malo…).</summary>
 public sealed class RechazoServidorException(string message, HttpStatusCode codigo, LicenciaFirmada? licencia = null)
     : Exception(message)
@@ -28,8 +36,9 @@ public interface IServidorRemoto
 
     Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default);
 
-    /// <summary>Envía un lote de cambios y devuelve la licencia renovada.</summary>
-    Task<LicenciaFirmada> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, CancellationToken ct = default);
+    /// <summary>Envía un lote de cambios y los resultados de comandos aplicados; devuelve la licencia renovada y comandos nuevos.</summary>
+    Task<RespuestaSubida> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, IReadOnlyList<ResultadoComando> aplicados,
+        CancellationToken ct = default);
 }
 
 /// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
@@ -59,20 +68,22 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
             ?? throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
     }
 
-    public async Task<LicenciaFirmada> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, CancellationToken ct = default)
+    public async Task<RespuestaSubida> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, IReadOnlyList<ResultadoComando> aplicados,
+        CancellationToken ct = default)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, "api/sync/subir")
         {
-            Content = JsonContent.Create(new { cambios }, options: Json),
+            Content = JsonContent.Create(new { cambios, aplicados }, options: Json),
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var r = await http.SendAsync(req, ct);
         await Revisar(r, ct);
-        var cuerpo = await r.Content.ReadFromJsonAsync<RespuestaSubida>(Json, ct);
-        return cuerpo?.Licencia ?? throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
+        var cuerpo = await r.Content.ReadFromJsonAsync<CuerpoSubida>(Json, ct);
+        if (cuerpo?.Licencia is null) throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
+        return new RespuestaSubida(cuerpo.Licencia, cuerpo.Comandos ?? []);
     }
 
-    private sealed record RespuestaSubida(int Recibidos, LicenciaFirmada? Licencia);
+    private sealed record CuerpoSubida(int Recibidos, LicenciaFirmada? Licencia, List<ComandoRemoto>? Comandos);
 
     private sealed record RespuestaError(string? Error, LicenciaFirmada? Licencia);
 

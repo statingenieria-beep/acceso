@@ -39,6 +39,7 @@ builder.Services.AddSingleton<LicenciasService>();
 builder.Services.AddSingleton<SyncService>();
 builder.Services.AddSingleton<AdminsEdificio>();
 builder.Services.AddSingleton<PorteriaVirtual>();
+builder.Services.AddSingleton<CambiosWeb>();
 // Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);

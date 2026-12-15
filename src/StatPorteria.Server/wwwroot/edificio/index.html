@@ -62,9 +62,17 @@
     </div>
 
     <div id="p-directorio" class="tarjeta" hidden>
-      <div class="filtros"><input id="d-texto" type="search" placeholder="Buscar apartamento, oficina o persona" maxlength="100"><span id="d-conteo" class="gris"></span></div>
-      <ul id="d-lista" class="filas"></ul>
-      <p class="gris peq">Para cambiar el directorio usa por ahora el programa de portería; pronto se podrá editar aquí.</p>
+      <div class="filtros">
+        <input id="d-texto" type="search" placeholder="Buscar apartamento, oficina o persona" maxlength="100">
+        <span id="d-conteo" class="gris"></span>
+        <button id="d-nuevo" type="button" class="sinmargen">+ Agregar apartamento u oficina</button>
+      </div>
+      <div id="d-cambios" class="cambios" hidden>
+        <h3>Cambios enviados a portería</h3>
+        <p class="gris peq">El PC de portería los aplica en su siguiente sincronización (cerca de un minuto si está encendido y con red).</p>
+        <ul id="d-cambios-lista"></ul>
+      </div>
+      <ul id="d-lista" class="dir"></ul>
     </div>
 
     <div id="p-reportes" class="tarjeta" hidden>
@@ -78,5 +86,36 @@
     </div>
   </section>
 </main>
+
+<dialog id="dlg-destino">
+  <form id="form-destino" method="dialog">
+    <h2 id="fd-titulo">Apartamento u oficina</h2>
+    <label for="fd-tipo">Tipo</label>
+    <select id="fd-tipo"><option value="1">Apartamento</option><option value="2">Oficina</option></select>
+    <label for="fd-nombre">Número o nombre</label>
+    <input id="fd-nombre" required maxlength="60" placeholder="Ej.: 301 o Torre 2 - 504">
+    <p class="error" id="fd-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-contacto">
+  <form id="form-contacto" method="dialog">
+    <h2 id="fc-titulo">Contacto</h2>
+    <p class="gris" id="fc-destino"></p>
+    <label for="fc-tipo">Tipo</label>
+    <select id="fc-tipo"><option value="1">Residente</option><option value="2">Empleado</option></select>
+    <label for="fc-nombre">Nombre completo</label>
+    <input id="fc-nombre" required maxlength="100" autocomplete="off">
+    <label for="fc-telefono">Teléfono</label>
+    <input id="fc-telefono" required maxlength="30" inputmode="tel" autocomplete="off">
+    <label for="fc-correo">Correo (opcional)</label>
+    <input id="fc-correo" type="email" maxlength="254" autocomplete="off">
+    <label class="check"><input id="fc-whatsapp" type="checkbox"> Avisar paquetes por WhatsApp</label>
+    <label class="check"><input id="fc-aviso-correo" type="checkbox"> Avisar paquetes por correo</label>
+    <p class="error" id="fc-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</dialog>
 </body>
 </html>

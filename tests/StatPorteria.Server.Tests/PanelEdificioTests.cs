@@ -18,6 +18,9 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
     private readonly string _admin = "adm" + Guid.NewGuid().ToString("N")[..8];
     private readonly string _vigilante = "vig" + Guid.NewGuid().ToString("N")[..8];
     private const string Clave = "Clave-Admin-1";
+    private SincronizacionService _sync = null!;
+    private BaseDeDatos _db = null!;
+    private Usuario _adminLocal = null!;
 
     private sealed record EdificioDto(Guid Id);
     private sealed record LicenciaDto(Guid Id);
@@ -55,6 +58,7 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         var sync = new SincronizacionService(db);
         await sync.ActivarAsync(admin, "http://localhost", lic!.Codigo, "Portería", _ => new ServidorHttp(f.Cliente()));
         Assert.Null((await sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        (_sync, _db, _adminLocal) = (sync, db, admin);
         return (op, lic.Licencia.Id);
     }
 
@@ -151,6 +155,54 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         c.DefaultRequestHeaders.Add("X-Stat", "1");
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync("/api/edificio/sesion")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificio/yo")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Cambios_al_directorio_desde_la_web_llegan_al_pc_y_vuelven()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        var dir = await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio");
+        var apto = dir[0];
+        var luisa = apto.GetProperty("contactos")[0];
+
+        (await c.PostAsJsonAsync("/api/edificio/destinos", new { tipo = 2, nombre = "301" })).EnsureSuccessStatusCode();
+        (await c.PostAsJsonAsync("/api/edificio/contactos", new
+        {
+            id = luisa.GetProperty("id").GetInt64(), destinoId = apto.GetProperty("id").GetInt64(), tipo = 1,
+            nombre = "Luisa Gómez Díaz", telefono = "3001234567", whatsapp = true,
+        })).EnsureSuccessStatusCode();
+        var pendientes = await c.GetFromJsonAsync<JsonElement>("/api/edificio/cambios");
+        Assert.Equal(2, pendientes.GetArrayLength());
+        Assert.All(pendientes.EnumerateArray(), x => Assert.Equal(JsonValueKind.Null, x.GetProperty("aplicado").ValueKind));
+
+        // El PC los recibe en su sincronización, los aplica y devuelve el directorio actualizado.
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var local = new DirectorioService(_db, _adminLocal);
+        Assert.Contains(local.ListarDestinos(), p => p.Label == "301" && p.Kind == PlaceKind.Oficina);
+        Assert.Contains(local.ListarContactos(), x => x.FullName == "Luisa Gómez Díaz");
+
+        var cambios = await c.GetFromJsonAsync<JsonElement>("/api/edificio/cambios");
+        Assert.All(cambios.EnumerateArray(), x =>
+        {
+            Assert.NotEqual(JsonValueKind.Null, x.GetProperty("aplicado").ValueKind);
+            Assert.Equal(JsonValueKind.Null, x.GetProperty("error").ValueKind);
+        });
+        var nuevo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio");
+        Assert.Contains(nuevo.EnumerateArray(), p => p.GetProperty("destino").GetString() == "Oficina 301");
+    }
+
+    [Fact]
+    public async Task Cambios_web_invalidos_se_rechazan_enseguida()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/edificio/destinos", new { tipo = 9, nombre = "X" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/edificio/destinos/99999/desactivar", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/edificio/contactos",
+            new { destinoId = 99999, tipo = 1, nombre = "Pedro Pérez", telefono = "3001112233" })).StatusCode);
+        var sinCabecera = f.Cliente();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await sinCabecera.PostAsJsonAsync("/api/edificio/destinos", new { tipo = 1, nombre = "Torre 9 - 1" })).StatusCode);
     }
 
     [Fact]
