@@ -19,20 +19,34 @@ public sealed class Operadores(BaseServidor db)
     /// <summary>Iteraciones del hash; las pruebas las bajan para ir más rápido.</summary>
     public int Iteraciones { get; init; } = Contrasenas.Iteraciones;
 
-    /// <summary>Crea el primer operador desde la configuración, solo si aún no existe ninguno.</summary>
-    public async Task<bool> CrearInicialSiFaltaAsync(string? usuario, string? nombre, string? clave, CancellationToken ct = default)
+    public async Task<bool> HayOperadoresAsync(CancellationToken ct = default)
     {
         await using var c = await db.AbrirAsync(ct);
-        await using (var q = new NpgsqlCommand("SELECT count(*) FROM operadores", c))
-            if ((long)(await q.ExecuteScalarAsync(ct))! > 0) return false;
-        if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrEmpty(clave))
-            throw new InvalidOperationException(
-                "No hay operadores. Define STAT_ADMIN_USUARIO y STAT_ADMIN_CLAVE para crear el primero.");
-        await CrearAsync(null, usuario, string.IsNullOrWhiteSpace(nombre) ? usuario : nombre, clave, ct);
+        await using var q = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM operadores)", c);
+        return (bool)(await q.ExecuteScalarAsync(ct))!;
+    }
+
+    /// <summary>
+    /// Crea el primer operador desde la configuración (STAT_ADMIN_*), solo si aún no existe ninguno. Sin esas
+    /// variables no hace nada: el primer operador se crea desde el panel web (<see cref="CrearPrimeroAsync"/>).
+    /// </summary>
+    public async Task<bool> CrearInicialSiFaltaAsync(string? usuario, string? nombre, string? clave, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(usuario) || string.IsNullOrEmpty(clave)) return false;
+        if (await HayOperadoresAsync(ct)) return false;
+        await CrearPrimeroAsync(usuario, string.IsNullOrWhiteSpace(nombre) ? usuario : nombre, clave, ct);
         return true;
     }
 
-    public async Task<Operador> CrearAsync(Operador? actor, string? usuario, string? nombre, string? clave, CancellationToken ct = default)
+    /// <summary>Primer uso: crea el primer operador. Falla si ya existe alguno.</summary>
+    public async Task<Operador> CrearPrimeroAsync(string? usuario, string? nombre, string? clave, CancellationToken ct = default) =>
+        await CrearAsync(null, usuario, nombre, clave, ct, soloSiNoHay: true);
+
+    public Task<Operador> CrearAsync(Operador actor, string? usuario, string? nombre, string? clave, CancellationToken ct = default) =>
+        CrearAsync(actor, usuario, nombre, clave, ct, soloSiNoHay: false);
+
+    private async Task<Operador> CrearAsync(Operador? actor, string? usuario, string? nombre, string? clave, CancellationToken ct,
+        bool soloSiNoHay)
     {
         var user = TextKeys.Clean(usuario).ToLowerInvariant();
         if (user.Length is < 3 or > 30 || !user.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '.' or '-' or '_'))
@@ -44,6 +58,15 @@ public sealed class Operadores(BaseServidor db)
 
         await using var c = await db.AbrirAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        if (soloSiNoHay)
+        {
+            // Bloqueo para que dos personas no creen el primer operador al mismo tiempo.
+            await using var lk = new NpgsqlCommand("SELECT pg_advisory_xact_lock(7703)", c, tx);
+            await lk.ExecuteNonQueryAsync(ct);
+            await using var q = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM operadores)", c, tx);
+            if ((bool)(await q.ExecuteScalarAsync(ct))!)
+                throw new ValidationException("El servidor ya tiene un administrador. Inicia sesión.");
+        }
         long id;
         try
         {

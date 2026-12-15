@@ -14,7 +14,10 @@ var config = builder.Configuration;
 // ---------- Configuración (variables de entorno del docker-compose) ----------
 var conexion = config["STAT_DB"]
     ?? throw new InvalidOperationException("Falta STAT_DB (cadena de conexión a PostgreSQL).");
-var claveMaestra = config["STAT_CLAVE_MAESTRA"];
+// Si no se define STAT_CLAVE_MAESTRA, el servidor genera una y la guarda en su carpeta de datos (volumen Docker).
+var claveMaestra = string.IsNullOrWhiteSpace(config["STAT_CLAVE_MAESTRA"])
+    ? ClaveMaestra.LeerOCrear(config["STAT_DATOS"] ?? "/datos")
+    : config["STAT_CLAVE_MAESTRA"]!;
 FirmaLicencias.ValidarClaveMaestra(claveMaestra);
 
 // ---------- Base de datos, migraciones, primer operador y clave de firma ----------
@@ -24,7 +27,7 @@ await db.EsperarAsync(TimeSpan.FromSeconds(90));
 await db.MigrarAsync();
 var operadores = new Operadores(db);
 await operadores.CrearInicialSiFaltaAsync(config["STAT_ADMIN_USUARIO"], config["STAT_ADMIN_NOMBRE"], config["STAT_ADMIN_CLAVE"]);
-var firma = await FirmaLicencias.CargarOCrearAsync(db, claveMaestra!);
+var firma = await FirmaLicencias.CargarOCrearAsync(db, claveMaestra);
 
 builder.Services.AddSingleton(fuente);
 builder.Services.AddSingleton(db);

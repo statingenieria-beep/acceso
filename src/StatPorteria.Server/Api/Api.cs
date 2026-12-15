@@ -27,6 +27,16 @@ public static class Api
 
     private static Operador Actual(HttpContext ctx) => (Operador)ctx.Items[ClaveOperador]!;
 
+    private static void Cookie(HttpContext ctx, string token) =>
+        ctx.Response.Cookies.Append(Operadores.Cookie, token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
+            Path = "/",
+            MaxAge = Operadores.DuracionSesion,
+        });
+
     public static void MapApi(this WebApplication app)
     {
         app.MapGet("/salud", () => Results.Ok(new { estado = "ok", version = Version }));
@@ -34,17 +44,22 @@ public static class Api
         app.MapGet("/api/licencia/clave-publica", (FirmaLicencias f) => Results.Text(f.ClavePublicaPem, "text/plain"));
 
         // ---------- Sesión del panel de STAT ----------
+        // Primer uso: mientras no haya operadores, el panel pide crear el administrador.
+        app.MapGet("/api/estado", async (Operadores ops, CancellationToken ct) =>
+            Results.Ok(new { configurado = await ops.HayOperadoresAsync(ct), version = Version }));
+
+        app.MapPost("/api/configurar", async (SolicitudOperador s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
+        {
+            await ops.CrearPrimeroAsync(s.Usuario, s.Nombre, s.Clave, ct);
+            var (op, token) = await ops.IniciarSesionAsync(s.Usuario, s.Clave, ct);
+            Cookie(ctx, token);
+            return Results.Ok(new { op.Usuario, op.Nombre });
+        }).RequireRateLimiting("acceso");
+
         app.MapPost("/api/sesion", async (SolicitudSesion s, Operadores ops, HttpContext ctx, CancellationToken ct) =>
         {
             var (op, token) = await ops.IniciarSesionAsync(s.Usuario, s.Clave, ct);
-            ctx.Response.Cookies.Append(Operadores.Cookie, token, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Strict,
-                Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
-                Path = "/",
-                MaxAge = Operadores.DuracionSesion,
-            });
+            Cookie(ctx, token);
             return Results.Ok(new { op.Usuario, op.Nombre });
         }).RequireRateLimiting("acceso");
 

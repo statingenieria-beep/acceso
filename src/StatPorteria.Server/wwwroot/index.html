@@ -26,6 +26,23 @@
     </form>
   </section>
 
+  <section id="vista-configurar" class="tarjeta login" hidden>
+    <h1>Bienvenido</h1>
+    <p class="gris">Primer uso: crea tu usuario de administrador de STAT. Guarda bien la contraseña.</p>
+    <form id="form-configurar">
+      <label for="c-nombre">Nombre completo</label>
+      <input id="c-nombre" autocomplete="name" required maxlength="80">
+      <label for="c-usuario">Usuario</label>
+      <input id="c-usuario" autocomplete="username" required maxlength="30" placeholder="ej. daniel">
+      <label for="c-clave">Contraseña (mínimo 8 caracteres)</label>
+      <input id="c-clave" type="password" autocomplete="new-password" required minlength="8">
+      <label for="c-repetir">Repite la contraseña</label>
+      <input id="c-repetir" type="password" autocomplete="new-password" required minlength="8">
+      <button type="submit">Crear y entrar</button>
+      <p class="error" id="c-error" role="alert"></p>
+    </form>
+  </section>
+
   <section id="vista-panel" hidden>
     <nav class="pestanas" aria-label="Secciones">
       <button class="activa" data-pestana="edificios">Edificios y licencias</button>

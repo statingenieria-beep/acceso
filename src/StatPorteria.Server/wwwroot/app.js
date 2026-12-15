@@ -38,6 +38,7 @@ async function intentar(fn) {
 }
 
 function mostrarLogin() {
+  $('vista-configurar').hidden = true;
   $('vista-login').hidden = false;
   $('vista-panel').hidden = true;
   $('sesion').hidden = true;
@@ -47,6 +48,7 @@ async function mostrarPanel(yo) {
   $('quien').textContent = yo.nombre;
   $('sesion').hidden = false;
   $('vista-login').hidden = true;
+  $('vista-configurar').hidden = true;
   $('vista-panel').hidden = false;
   await cargarEdificios();
 }
@@ -199,5 +201,18 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
   }
 
-  api('GET', '/api/yo').then(mostrarPanel).catch(() => mostrarLogin());
+  $('form-configurar').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('c-error').textContent = '';
+    if ($('c-clave').value !== $('c-repetir').value) { $('c-error').textContent = 'Las contraseñas no coinciden.'; return; }
+    try {
+      const yo = await api('POST', '/api/configurar', { usuario: $('c-usuario').value, nombre: $('c-nombre').value, clave: $('c-clave').value });
+      await mostrarPanel(yo);
+    } catch (e) { $('c-error').textContent = e.message; }
+  });
+
+  api('GET', '/api/estado').then((estado) => {
+    if (!estado.configurado) { $('vista-configurar').hidden = false; return; }
+    api('GET', '/api/yo').then(mostrarPanel).catch(() => mostrarLogin());
+  }).catch((e) => error(e.message));
 });

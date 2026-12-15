@@ -166,6 +166,32 @@ public sealed class ServidorTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Primer_uso_solo_se_puede_configurar_una_vez()
+    {
+        var c = f.Cliente();
+        var estado = await c.GetFromJsonAsync<JsonElement>("/api/estado");
+        Assert.True(estado.GetProperty("configurado").GetBoolean());
+        var r = await c.PostAsJsonAsync("/api/configurar", new { usuario = "intruso", nombre = "Intruso Uno", clave = "Clave-Intruso-1" });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public void Clave_maestra_se_genera_una_vez_y_se_reutiliza()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "stat-clave-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var a = StatPorteria.Server.Seguridad.ClaveMaestra.LeerOCrear(dir);
+            Assert.True(a.Length >= 32);
+            Assert.Equal(a, StatPorteria.Server.Seguridad.ClaveMaestra.LeerOCrear(dir));
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                    File.GetUnixFileMode(Path.Combine(dir, StatPorteria.Server.Seguridad.ClaveMaestra.Archivo)));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task Registra_la_actividad()
     {
         await EdificioConLicenciaAsync();
