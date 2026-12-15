@@ -54,7 +54,7 @@ public static class ApiEdificio
         {
             var a = Actual(ctx);
             await using var c = await db.AbrirAsync(ct);
-            await using var q = new NpgsqlCommand("SELECT ultima_sync, nombre FROM puestos WHERE id = $1", c);
+            await using var q = new NpgsqlCommand("SELECT ultima_sync, nombre, programa_version FROM puestos WHERE id = $1", c);
             q.Parameters.AddWithValue(a.PuestoId);
             await using var r = await q.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
@@ -63,6 +63,9 @@ public static class ApiEdificio
                 a.Usuario, a.Nombre, a.Edificio,
                 puesto = r.GetString(1),
                 ultimaSync = r.IsDBNull(0) ? (DateTime?)null : r.GetDateTime(0),
+                programa = r.IsDBNull(2) ? null : r.GetString(2),
+                // Los programas anteriores a 1.2.0 no envían versión ni aplican cambios del panel.
+                recibeCambios = !r.IsDBNull(2) && Version.TryParse(r.GetString(2), out var v) && v >= new Version(1, 2, 0),
             });
         });
 

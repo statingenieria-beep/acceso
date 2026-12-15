@@ -13,7 +13,8 @@ public sealed record EstadoSync(
     bool Activado, string? Url, DatosLicencia? Licencia, EstadoLicencia EstadoLicencia,
     DateTime? UltimaSync, string? UltimoError, int Pendientes);
 
-public sealed record ResultadoSync(int Enviados, int Pendientes, string? Error);
+/// <param name="Aplicados">Cambios del panel web que se aplicaron en este PC (para refrescar la pantalla).</param>
+public sealed record ResultadoSync(int Enviados, int Pendientes, string? Error, int Aplicados = 0);
 
 /// <summary>
 /// Envía al servidor los cambios hechos en este PC (directorio, visitas, correspondencia y usuarios).
@@ -183,6 +184,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
     {
         if (!await _enCurso.WaitAsync(0, ct)) return new ResultadoSync(0, ObtenerEstado().Pendientes, null);
         var enviados = 0;
+        var nuevos = 0;
         try
         {
             var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
@@ -198,13 +200,14 @@ public sealed class SincronizacionService(BaseDeDatos db)
                 MarcarInformados(informar);
                 if (cambios.Count > 0) Confirmar(hasta);
                 enviados += cambios.Count;
-                var aplicados = AplicarComandos(respuesta.Comandos);
+                var (aplicados, primeraVez) = AplicarComandos(respuesta.Comandos);
+                nuevos += primeraVez;
                 // Seguir mientras haya algo que enviar: cambios, resultados o lo que generaron los comandos.
                 if (cambios.Count == 0 && informar.Count == 0 && aplicados == 0) break;
             }
             Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));
             Guardar("ultimo_error", null);
-            return new ResultadoSync(enviados, ObtenerEstado().Pendientes, null);
+            return new ResultadoSync(enviados, ObtenerEstado().Pendientes, null, nuevos);
         }
         catch (RechazoServidorException e)
         {
@@ -255,10 +258,14 @@ public sealed class SincronizacionService(BaseDeDatos db)
         "destino.guardar", "destino.desactivar", "contacto.guardar", "contacto.desactivar",
     };
 
-    /// <summary>Aplica los comandos nuevos (una sola vez cada uno) y anota el resultado. Devuelve cuántos hay por informar.</summary>
-    public int AplicarComandos(IReadOnlyList<ComandoRemoto> comandos)
+    /// <summary>
+    /// Aplica los comandos nuevos (una sola vez cada uno) y anota el resultado.
+    /// Devuelve cuántos hay por informar y cuántos se aplicaron bien por primera vez.
+    /// </summary>
+    public (int PorInformar, int Aplicados) AplicarComandos(IReadOnlyList<ComandoRemoto> comandos)
     {
         var n = 0;
+        var nuevos = 0;
         foreach (var cmd in comandos)
         {
             using (var c = db.Abrir())
@@ -277,8 +284,9 @@ public sealed class SincronizacionService(BaseDeDatos db)
                 Sql.Exec(c, null, "INSERT OR REPLACE INTO sync_applied(cmd_id, error, reported, at) VALUES ($id, $e, 0, $t)",
                     ("$id", cmd.Id), ("$e", error), ("$t", BaseDeDatos.Ahora()));
             n++;
+            if (error is null) nuevos++;
         }
-        return n;
+        return (n, nuevos);
     }
 
     private void Aplicar(ComandoRemoto cmd)

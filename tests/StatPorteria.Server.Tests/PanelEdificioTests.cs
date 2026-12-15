@@ -178,6 +178,8 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
 
         // El PC los recibe en su sincronización, los aplica y devuelve el directorio actualizado.
         Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        // El programa informa su versión; la web deja de mostrar el aviso de actualizar.
+        Assert.True((await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo")).GetProperty("recibeCambios").GetBoolean());
         var local = new DirectorioService(_db, _adminLocal);
         Assert.Contains(local.ListarDestinos(), p => p.Label == "301" && p.Kind == PlaceKind.Oficina);
         Assert.Contains(local.ListarContactos(), x => x.FullName == "Luisa Gómez Díaz");

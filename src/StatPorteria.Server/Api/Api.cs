@@ -167,7 +167,8 @@ public static class Api
         // El programa envía lotes de cambios; la respuesta trae la licencia renovada.
         app.MapPost("/api/sync/subir", async (SolicitudSubida s, HttpContext ctx, SyncService sync, CancellationToken ct) =>
         {
-            var (resultado, recibidos, licencia, mensaje, comandos) = await sync.SubirAsync(TokenPuesto(ctx), s.Cambios, s.Aplicados, ct);
+            var (resultado, recibidos, licencia, mensaje, comandos) = await sync.SubirAsync(TokenPuesto(ctx), s.Cambios, s.Aplicados,
+                ctx.Request.Headers["X-Stat-Programa"].ToString(), ct);
             return resultado switch
             {
                 ResultadoSubida.Aceptada => Results.Ok(new { recibidos, licencia, comandos }),

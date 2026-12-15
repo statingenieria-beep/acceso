@@ -138,6 +138,9 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
         );
         CREATE INDEX ix_comandos_pendientes ON comandos_puesto (puesto_id, id) WHERE aplicado IS NULL;
         """,
+
+        // 5: versión del programa de portería de cada puesto (los anteriores a 1.2.0 no la envían).
+        "ALTER TABLE puestos ADD COLUMN programa_version text;",
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

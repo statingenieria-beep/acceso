@@ -28,7 +28,8 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
     private static readonly HashSet<string> Tablas = [.. SincronizacionService.Tablas];
 
     public async Task<(ResultadoSubida Resultado, int Recibidos, LicenciaFirmada? Licencia, string? Mensaje, IReadOnlyList<ComandoSaliente> Comandos)> SubirAsync(
-        string? token, IReadOnlyList<CambioEntrante>? cambios, IReadOnlyList<ResultadoEntrante>? aplicados = null, CancellationToken ct = default)
+        string? token, IReadOnlyList<CambioEntrante>? cambios, IReadOnlyList<ResultadoEntrante>? aplicados = null,
+        string? versionPrograma = null, CancellationToken ct = default)
     {
         if (aplicados is { Count: > 500 }) throw new ValidationException("Demasiados resultados.");
         var lista = Validar(cambios);
@@ -60,9 +61,10 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
             cmd.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Jsonb, Value = lista.Select(x => (object?)x.Json ?? DBNull.Value).ToArray() });
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        await using (var u = new NpgsqlCommand("UPDATE puestos SET ultima_sync = now() WHERE id = $1", c, tx))
+        await using (var u = new NpgsqlCommand("UPDATE puestos SET ultima_sync = now(), programa_version = $2 WHERE id = $1", c, tx))
         {
             u.Parameters.AddWithValue(datos.PuestoId);
+            u.Parameters.AddWithValue(VersionValida(versionPrograma) ?? (object)DBNull.Value);
             await u.ExecuteNonQueryAsync(ct);
         }
         // Resultados de comandos que el PC ya aplicó (solo los de este puesto).
@@ -102,6 +104,10 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
     }
 
     private sealed record Fila(string Tabla, long Id, string? Json);
+
+    /// <summary>Solo números y puntos (la cabecera la escribe el cliente).</summary>
+    private static string? VersionValida(string? v) =>
+        v is { Length: > 0 and <= 20 } && v.All(ch => char.IsAsciiDigit(ch) || ch == '.') ? v : null;
 
     private static List<Fila> Validar(IReadOnlyList<CambioEntrante>? cambios)
     {

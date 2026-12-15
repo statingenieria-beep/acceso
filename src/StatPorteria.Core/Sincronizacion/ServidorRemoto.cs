@@ -46,6 +46,10 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
 {
     private static readonly JsonSerializerOptions Json = VerificadorLicencia.Json;
 
+    /// <summary>Versión del programa que se está ejecutando (por ejemplo 1.2.1).</summary>
+    public static string VersionPrograma { get; } =
+        (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0)).ToString(3);
+
     /// <summary>Crea un cliente para la dirección dada, con tiempo de espera corto para no colgar la portería.</summary>
     public static ServidorHttp Para(string url) =>
         new(new HttpClient { BaseAddress = new Uri(SincronizacionService.NormalizarUrl(url) + "/"), Timeout = TimeSpan.FromSeconds(30) });
@@ -76,6 +80,8 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
             Content = JsonContent.Create(new { cambios, aplicados }, options: Json),
         };
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        // El servidor anota la versión para avisar en la web si el PC necesita actualizarse.
+        req.Headers.TryAddWithoutValidation("X-Stat-Programa", VersionPrograma);
         using var r = await http.SendAsync(req, ct);
         await Revisar(r, ct);
         var cuerpo = await r.Content.ReadFromJsonAsync<CuerpoSubida>(Json, ct);

@@ -46,7 +46,7 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
 - `PorteriaVirtual` arma en el servidor una copia SQLite de solo lectura con los datos sincronizados del puesto y
   usa la misma lógica del núcleo (listas, búsquedas y `ReporteMensual`); se rehace cuando llegan cambios.
 
-### Editar el directorio desde la web (servidor 1.3.0 + programa 1.2.0)
+### Editar el directorio desde la web (servidor 1.3.1 + programa 1.2.1)
 
 - El administrador agrega, edita o desactiva apartamentos, oficinas y contactos en `/edificio/`. El servidor valida
   con las mismas reglas del núcleo y deja el cambio en cola (`comandos_puesto`, máximo 200 pendientes por puesto).
@@ -54,7 +54,10 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
   a nombre del administrador que los pidió (si sigue activo y con rol administrador), los anota en `sync_applied`
   para aplicarlos una sola vez e informa el resultado (`aplicados`) en el siguiente envío.
 - El panel muestra cada cambio como "Esperando a portería", "Aplicado" o "No se aplicó" con el motivo.
-- Un programa de portería anterior a 1.2.0 ignora los cambios: quedan esperando hasta que se actualice.
+- Un programa de portería anterior a 1.2.0 ignora los cambios: quedan esperando hasta que se actualice. El programa
+  envía su versión (`X-Stat-Programa`), el servidor la guarda por puesto y el panel avisa si hay que actualizar.
+- Al aplicar cambios, el programa refresca la pantalla abierta (destinos en Visitantes y Correspondencia, Directorio).
+  La barra inferior muestra la versión del programa.
 
 ## Tecnología
 

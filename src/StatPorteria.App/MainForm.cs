@@ -44,7 +44,8 @@ internal sealed class MainForm : Form
         // El vigilante no ve el directorio, los reportes/copias ni los usuarios; el núcleo también lo impide.
         if (usuario.EsAdministrador)
         {
-            Agregar("", "Directorio", new DirectorioPage(db, usuario) { Dock = DockStyle.Fill }, () => { });
+            var directorio = new DirectorioPage(db, usuario) { Dock = DockStyle.Fill };
+            Agregar("", "Directorio", directorio, directorio.Refrescar);
             var reportes = new ReportesPage(db, usuario, ObtenerClave) { Dock = DockStyle.Fill };
             Agregar("", "Reportes y copias", reportes, reportes.Refrescar);
             var cuentas = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
@@ -210,7 +211,9 @@ internal sealed class MainForm : Form
             if (!_sync.Activado) return;
             var url = _sync.ObtenerEstado().Url!;
             if (_remoto is not { } r || r.Url != url) _remoto = r = (url, ServidorHttp.Para(url));
-            await Task.Run(() => _sync.SincronizarAsync(r.Servidor));
+            var resultado = await Task.Run(() => _sync.SincronizarAsync(r.Servidor));
+            // Llegaron cambios del panel web: la pantalla abierta vuelve a leer destinos y contactos.
+            if (resultado.Aplicados > 0 && !IsDisposed) RefrescarVisible();
         }
         catch (Exception)
         {
@@ -222,6 +225,12 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void RefrescarVisible()
+    {
+        foreach (var (_, pagina, refrescar) in _paginas)
+            if (pagina.Visible) Ui.Try(this, refrescar);
+    }
+
     private void MostrarEstadoNube()
     {
         try
@@ -231,6 +240,7 @@ internal sealed class MainForm : Form
                 : e.UltimoError is not null ? $"Servidor: {e.UltimoError}" + (e.Pendientes > 0 ? $" ({e.Pendientes} por enviar)" : "")
                 : e.Pendientes > 0 ? $"Servidor: {e.Pendientes} cambio(s) por enviar"
                 : "Servidor: todo enviado" + (e.UltimaSync is { } u ? $" · {u.ToLocalTime():HH:mm}" : "");
+            _estadoNube.Text += " · v" + ServidorHttp.VersionPrograma;
             _estadoNube.ForeColor = e.Activado && e.UltimoError is not null ? Ui.Ambar : Ui.Gris;
         }
         catch (Exception)

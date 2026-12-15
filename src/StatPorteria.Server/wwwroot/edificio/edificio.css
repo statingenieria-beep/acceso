@@ -39,3 +39,4 @@ dialog .botones { display: flex; justify-content: flex-end; gap: 10px; margin-to
 dialog .botones button { margin-top: 0; }
 dialog select { border: 2px solid var(--borde); border-radius: 10px; padding: 9px 11px; font: inherit; background: #fff; }
 dialog label:not(.check) { display: block; margin-top: 10px; }
+.aviso { background: #FDEFD9; color: #8A4B08; border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }

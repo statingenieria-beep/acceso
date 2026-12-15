@@ -69,11 +69,43 @@ async function mostrarPanel() {
   $('sesion').hidden = false;
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
+  pintarYo(yo);
+  await cargarResumen();
+  await cargarVisitas();
+  iniciarActualizacion();
+}
+
+function pintarYo(yo) {
   $('sync').textContent = yo.ultimaSync
     ? `Datos de ${yo.puesto} · actualizados ${cuando(yo.ultimaSync)}`
     : `Todavía no llegan datos de ${yo.puesto}`;
-  await cargarResumen();
-  await cargarVisitas();
+  const aviso = $('d-aviso-version');
+  aviso.hidden = yo.recibeCambios || !yo.ultimaSync;
+  aviso.textContent = `El programa de ${yo.puesto} es una versión anterior` + (yo.programa ? ` (${yo.programa})` : '')
+    + ' que no recibe cambios del panel. Actualiza el programa en ese PC para que se apliquen.';
+}
+
+// Cada minuto: contadores, hora de la última sincronización y estado de los cambios (si se ve el directorio).
+let reloj = null;
+function iniciarActualizacion() {
+  if (reloj) return;
+  reloj = setInterval(async () => {
+    if (document.hidden || $('vista-panel').hidden) return;
+    try {
+      pintarYo(await api('GET', '/yo'));
+      await cargarResumen();
+      if (!$('p-directorio').hidden) {
+        const nuevos = await api('GET', '/cambios');
+        const cambio = JSON.stringify(nuevos.map((c) => [c.id, c.aplicado])) !== JSON.stringify(cambios.map((c) => [c.id, c.aplicado]));
+        if (cambio) {
+          // Algo se aplicó: el directorio también cambió. No se repinta si hay una ventana abierta.
+          cambios = nuevos;
+          pintarCambios();
+          if (!document.querySelector('dialog[open]')) { directorio = await api('GET', '/directorio'); pintarDirectorio(); }
+        }
+      }
+    } catch { /* se reintenta en el siguiente minuto */ }
+  }, 60000);
 }
 
 $('form-login').addEventListener('submit', async (ev) => {

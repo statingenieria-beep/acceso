@@ -204,6 +204,7 @@ public class SincronizacionTests : IDisposable
         var r = await _sync.SincronizarAsync(_servidor);
 
         Assert.Null(r.Error);
+        Assert.Equal(2, r.Aplicados); // el programa refresca la pantalla abierta
         var dir = new DirectorioService(_t.Db, _t.Admin);
         Assert.Contains(dir.ListarDestinos(), p => p.Label == "Torre B - 202");
         Assert.Equal("Ana Pérez Ruiz", dir.ListarContactos().Single(c => c.Id == _ana.Id).FullName);
@@ -215,7 +216,7 @@ public class SincronizacionTests : IDisposable
         // Si el servidor lo reenvía (no recibió el resultado), no se duplica: solo se vuelve a informar.
         _servidor.PorEnviarIds.Add(1);
         _servidor.Informados.Clear();
-        await _sync.SincronizarAsync(_servidor);
+        Assert.Equal(0, (await _sync.SincronizarAsync(_servidor)).Aplicados);
         Assert.Single(dir.ListarDestinos(), p => p.Label == "Torre B - 202");
         Assert.Contains(_servidor.Informados, x => x.Id == 1);
     }
