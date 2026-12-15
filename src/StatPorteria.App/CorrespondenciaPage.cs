@@ -24,7 +24,6 @@ internal sealed class CorrespondenciaPage : UserControl
     private readonly TextBox _descripcion = new() { Width = 360, MaxLength = CorrespondenciaService.MaxDescripcion, PlaceholderText = "Ej. sobre, caja pequeña" };
     private readonly TextBox _guia = new() { Width = 360, MaxLength = CorrespondenciaService.MaxGuia };
     private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Ui.Gris };
-    private readonly Label _info = new() { AutoSize = true, MaximumSize = new Size(360, 0), ForeColor = Ui.Verde };
 
     private readonly TextBox _buscar = new() { Width = 260, PlaceholderText = "Destino, destinatario, remitente o guía" };
     private readonly CheckBox _soloPendientes = new() { Text = "Solo por entregar", AutoSize = true, Checked = true, Margin = new Padding(12, 6, 0, 0) };
@@ -35,6 +34,8 @@ internal sealed class CorrespondenciaPage : UserControl
     public event EventHandler? Cambio;
 
     private readonly Usuario _usuario;
+    private readonly Panel _formulario;
+    private readonly Label _resultado = new() { AutoSize = true, ForeColor = Ui.Verde, Font = Ui.Bold, Margin = new Padding(16, 10, 0, 0) };
 
     public CorrespondenciaPage(BaseDeDatos db, Usuario usuario)
     {
@@ -44,14 +45,13 @@ internal sealed class CorrespondenciaPage : UserControl
         BackColor = Ui.Fondo;
         Padding = new Padding(24, 20, 24, 20);
 
-        // Formulario de ancho fijo a la izquierda (se escala con Windows) y lista en el resto. Sin divisor movible:
-        // así el formulario nunca queda más angosto que sus tarjetas, sin importar cuándo se muestre la pantalla.
-        var formulario = new Panel { Dock = DockStyle.Left, Width = AnchoTarjeta + 32, BackColor = Ui.Fondo };
-        formulario.Controls.Add(Formulario());
-        var lista = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Fondo, Padding = new Padding(12, 0, 0, 0) };
+        // La lista ocupa todo el ancho. El formulario se abre a la izquierda solo cuando se va a registrar algo.
+        _formulario = new Panel { Dock = DockStyle.Left, Width = AnchoTarjeta + 44, BackColor = Ui.Fondo, Padding = new Padding(0, 0, 12, 0), Visible = false };
+        _formulario.Controls.Add(Formulario());
+        var lista = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
         lista.Controls.Add(Lista());
         Controls.Add(lista);
-        Controls.Add(formulario);
+        Controls.Add(_formulario);
 
         _destino.SelectedIndexChanged += (_, _) => CargarDestinatarios();
         _buscar.TextChanged += (_, _) => { _debounce.Stop(); _debounce.Start(); };
@@ -95,11 +95,9 @@ internal sealed class CorrespondenciaPage : UserControl
             Ui.Etiqueta("N.° de guía"), _guia, _prueba));
         var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0), BackColor = Ui.Fondo };
         acciones.Controls.Add(Ui.Boton("Guardar recepción", (_, _) => Guardar(), Ui.Estilo.Exito, 48));
-        acciones.Controls.Add(Ui.Boton("Limpiar", (_, _) => Limpiar(), Ui.Estilo.Secundario, 48));
+        acciones.Controls.Add(Ui.Boton("Cancelar", (_, _) => Cerrar(), Ui.Estilo.Secundario, 48));
         p.Controls.Add(acciones);
         p.Controls.Add(new Label { Text = "Atajo: Ctrl + Enter guarda la recepción", AutoSize = true, ForeColor = Ui.Gris, Font = Ui.Pequena, Margin = new Padding(0, 6, 0, 0) });
-        _info.Margin = new Padding(0, 10, 0, 0);
-        p.Controls.Add(_info);
         return p;
     }
 
@@ -108,8 +106,15 @@ internal sealed class CorrespondenciaPage : UserControl
     /// <summary>Deja el formulario listo para una recepción nueva (desde Inicio).</summary>
     public void NuevaRecepcion()
     {
+        _resultado.Text = "";
+        _formulario.Visible = true;
         Limpiar();
-        _destino.Focus();
+    }
+
+    private void Cerrar()
+    {
+        Limpiar();
+        _formulario.Visible = false;
     }
 
     private Control Lista()
@@ -130,10 +135,12 @@ internal sealed class CorrespondenciaPage : UserControl
 
         var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         acciones.Controls.Add(new Label { Text = "Correspondencia", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
-        acciones.Controls.Add(Ui.Button("Registrar entrega", (_, _) => Entregar(), primary: true));
-        acciones.Controls.Add(Ui.Button("Preparar aviso", (_, _) => Avisar()));
+        acciones.Controls.Add(Ui.Boton("+  Recibir paquete", (_, _) => NuevaRecepcion(), Ui.Estilo.Exito));
+        acciones.Controls.Add(Ui.Button("Avisar", (_, _) => Avisar()));
+        acciones.Controls.Add(Ui.Button("Entregar", (_, _) => Entregar(), primary: true));
         if (_usuario.EsAdministrador)
             acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
+        acciones.Controls.Add(_resultado);
 
         panel.Controls.Add(_grid);
         panel.Controls.Add(filtros);
@@ -225,11 +232,13 @@ internal sealed class CorrespondenciaPage : UserControl
             })) || e is null)
             return;
 
-        Limpiar();
+        Cerrar();
         _buscar.Text = "";
         Recargar();
-        _info.Text = $"Recepción registrada para {e.Destinatario} ({e.Destino}). Usa \"Preparar aviso\" para avisarle.";
+        _resultado.Text = $"✓ Recibido para {e.Destinatario} ({e.Destino})";
         SeleccionarEnvio(e.Id);
+        // Siguiente paso natural: avisar al residente (si autorizó algún canal). Se puede cancelar.
+        if (_service.CanalesAutorizados(e.Id).Count > 0) Avisar();
     }
 
     private void SeleccionarEnvio(long id)
@@ -252,7 +261,6 @@ internal sealed class CorrespondenciaPage : UserControl
         _descripcion.Clear();
         _guia.Clear();
         _prueba.Checked = false;
-        _info.Text = "";
         _destino.Focus();
     }
 
@@ -286,8 +294,9 @@ internal sealed class CorrespondenciaPage : UserControl
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData == (Keys.Control | Keys.Enter)) { Guardar(); return true; }
-        if (keyData == Keys.F2) { Limpiar(); return true; }
+        if (keyData == (Keys.Control | Keys.Enter) && _formulario.Visible) { Guardar(); return true; }
+        if (keyData == (Keys.Control | Keys.N)) { NuevaRecepcion(); return true; }
+        if (keyData == Keys.Escape && _formulario.Visible) { Cerrar(); return true; }
         if (keyData == (Keys.Control | Keys.F)) { _buscar.Focus(); _buscar.SelectAll(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }

@@ -25,6 +25,16 @@ internal sealed class OpcionMenu : Control
         AccessibleName = texto;
     }
 
+    private bool _compacto;
+
+    /// <summary>Menú recogido: solo el ícono, centrado (el nombre aparece al pasar el mouse).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Compacto
+    {
+        get => _compacto;
+        set { _compacto = value; Invalidate(); }
+    }
+
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool Seleccionada
     {
@@ -58,6 +68,12 @@ internal sealed class OpcionMenu : Control
         {
             using var pen = new Pen(Ui.MenuTexto) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dot };
             g.DrawRectangle(pen, 2, 4, Width - 5, Height - 10);
+        }
+        if (_compacto)
+        {
+            TextRenderer.DrawText(g, Icono, Iconos, new Rectangle(0, 3, Width, Height - 6), color,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
         }
         TextRenderer.DrawText(g, Icono, Iconos, new Rectangle(Ui.Px(14), 3, Ui.Px(26), Height - 6), color,
             TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);

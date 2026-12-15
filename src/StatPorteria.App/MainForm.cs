@@ -57,17 +57,22 @@ internal sealed class MainForm : Form
         inicio.NuevaRecepcion += () => { Mostrar(opCorrespondencia); correspondencia.NuevaRecepcion(); };
 
         // ---------- Menú lateral ----------
-        var menu = new Panel { Dock = DockStyle.Left, Width = 236, BackColor = Ui.Navy, Padding = new Padding(14, 18, 14, 16) };
+        var menu = new Panel { Dock = DockStyle.Left, Width = 236, BackColor = Ui.Navy, Padding = new Padding(14, 12, 14, 16) };
 
-        var marca = new Panel { Dock = DockStyle.Top, Height = 66, BackColor = Ui.Navy };
+        // Botón para recoger o desplegar el menú (recogido: solo íconos, con el nombre al pasar el mouse).
+        var alternar = new OpcionMenu("\uE700", "Recoger menú");
+
+        var marca = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Ui.Navy };
         var logo = new Label
         {
-            Text = "ST", Size = new Size(38, 38), Location = new Point(4, 6), TextAlign = ContentAlignment.MiddleCenter,
+            Text = "ST", Size = new Size(38, 38), Location = new Point(4, 4), TextAlign = ContentAlignment.MiddleCenter,
             BackColor = Color.White, ForeColor = Ui.Navy, Font = Ui.Bold,
         };
+        var nombreApp = new Label { Text = "STAT Portería", Font = Ui.H2, ForeColor = Color.White, AutoSize = true, Location = new Point(50, 2) };
+        var lema = new Label { Text = "Visitantes y correspondencia", Font = Ui.Pequena, ForeColor = Ui.MenuTexto, AutoSize = true, Location = new Point(51, 26) };
         marca.Controls.Add(logo);
-        marca.Controls.Add(new Label { Text = "STAT Portería", Font = Ui.H2, ForeColor = Color.White, AutoSize = true, Location = new Point(50, 4) });
-        marca.Controls.Add(new Label { Text = "Visitantes y correspondencia", Font = Ui.Pequena, ForeColor = Ui.MenuTexto, AutoSize = true, Location = new Point(51, 28) });
+        marca.Controls.Add(nombreApp);
+        marca.Controls.Add(lema);
 
         var pie = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = Ui.Navy, Padding = new Padding(6, 12, 0, 0) };
         pie.Paint += (_, e) =>
@@ -75,31 +80,73 @@ internal sealed class MainForm : Form
             using var pen = new Pen(Color.FromArgb(0x2E, 0x56, 0x82));
             e.Graphics.DrawLine(pen, 0, 0, pie.Width, 0);
         };
-        var datos = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Ui.Navy };
-        datos.Controls.Add(new Label { Text = usuario.Nombre, AutoSize = true, MaximumSize = new Size(200, 0), Font = Ui.Bold, ForeColor = Color.White, Margin = Padding.Empty });
-        datos.Controls.Add(new Label
-        {
-            Text = usuario.EsAdministrador ? "Administrador" : "Vigilante / portería",
-            AutoSize = true, Font = Ui.Pequena, ForeColor = Ui.MenuTexto, Margin = new Padding(0, 2, 0, 8),
-        });
-        datos.Controls.Add(Enlace("Cambiar mi contraseña", () =>
+        void CambiarClave()
         {
             using var dlg = new CambiarContrasenaDialog(usuarios, usuario, obligatorio: false);
             dlg.ShowDialog(this);
-        }));
-        datos.Controls.Add(Enlace("Cerrar sesión", () =>
+        }
+        void Salir()
         {
             usuarios.Auditar(usuario, "Cierre de sesión");
             CerrarSesion = true;
             Close();
-        }));
+        }
+        var rol = usuario.EsAdministrador ? "Administrador" : "Vigilante / portería";
+        var datos = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Ui.Navy };
+        datos.Controls.Add(new Label { Text = usuario.Nombre, AutoSize = true, MaximumSize = new Size(200, 0), Font = Ui.Bold, ForeColor = Color.White, Margin = Padding.Empty });
+        datos.Controls.Add(new Label { Text = rol, AutoSize = true, Font = Ui.Pequena, ForeColor = Ui.MenuTexto, Margin = new Padding(0, 2, 0, 8) });
+        datos.Controls.Add(Enlace("Cambiar mi contraseña", CambiarClave));
+        datos.Controls.Add(Enlace("Cerrar sesión", Salir));
         pie.Controls.Add(datos);
+
+        // Con el menú recogido, la cuenta es un ícono que abre sus opciones.
+        var cuenta = new OpcionMenu("\uE77B", usuario.Nombre) { Visible = false };
+        var opcionesCuenta = new ContextMenuStrip { Font = Ui.Base };
+        opcionesCuenta.Items.Add(new ToolStripLabel($"{usuario.Nombre} · {rol}") { Font = Ui.Bold });
+        opcionesCuenta.Items.Add(new ToolStripSeparator());
+        opcionesCuenta.Items.Add("Cambiar mi contraseña", null, (_, _) => CambiarClave());
+        opcionesCuenta.Items.Add("Cerrar sesión", null, (_, _) => Salir());
+        cuenta.Click += (_, _) => opcionesCuenta.Show(cuenta, new Point(cuenta.Width, 0));
+        pie.Controls.Add(cuenta);
 
         // Dock=Top apila al revés: se agregan del último al primero.
         for (var i = _paginas.Count - 1; i >= 0; i--) _opciones.Controls.Add(_paginas[i].Opcion);
         menu.Controls.Add(_opciones);
         menu.Controls.Add(pie);
         menu.Controls.Add(marca);
+        menu.Controls.Add(alternar);
+
+        var nombres = new ToolTip { InitialDelay = 200, ShowAlways = true };
+        foreach (var (op, _, _) in _paginas) nombres.SetToolTip(op, op.Text);
+        nombres.SetToolTip(cuenta, "Mi cuenta");
+        nombres.SetToolTip(alternar, "Desplegar menú");
+
+        void Compactar(bool compacto)
+        {
+            menu.Width = Ui.Px(compacto ? 76 : 236);
+            menu.Padding = compacto
+                ? new Padding(Ui.Px(10), Ui.Px(12), Ui.Px(10), Ui.Px(16))
+                : new Padding(Ui.Px(14), Ui.Px(12), Ui.Px(14), Ui.Px(16));
+            nombreApp.Visible = lema.Visible = !compacto;
+            logo.Left = compacto ? (menu.ClientSize.Width - menu.Padding.Horizontal - logo.Width) / 2 : Ui.Px(4);
+            datos.Visible = !compacto;
+            cuenta.Visible = compacto;
+            pie.Padding = compacto ? new Padding(0, Ui.Px(12), 0, 0) : new Padding(Ui.Px(6), Ui.Px(12), 0, 0);
+            pie.Height = Ui.Px(compacto ? 70 : 132);
+            alternar.Text = compacto ? "Desplegar menú" : "Recoger menú";
+            alternar.Compacto = compacto;
+            foreach (var (op, _, _) in _paginas) op.Compacto = compacto;
+            cuenta.Compacto = compacto;
+            nombres.Active = compacto;
+        }
+        var recogido = false;
+        alternar.Click += (_, _) => { recogido = !recogido; Compactar(recogido); };
+        // En pantallas angostas empieza recogido para dar espacio a las listas.
+        Load += (_, _) =>
+        {
+            recogido = Screen.FromControl(this).WorkingArea.Width < Ui.Px(1600);
+            Compactar(recogido);
+        };
 
         // ---------- Barra de estado ----------
         var status = new StatusStrip { BackColor = Color.White, SizingGrip = false };

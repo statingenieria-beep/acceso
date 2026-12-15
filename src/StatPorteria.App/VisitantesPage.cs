@@ -46,6 +46,8 @@ internal sealed class VisitantesPage : UserControl
     public event EventHandler? Cambio;
 
     private readonly Usuario _usuario;
+    private readonly Panel _formulario;
+    private readonly Label _resultado = new() { AutoSize = true, ForeColor = Ui.Verde, Font = Ui.Bold, Margin = new Padding(16, 10, 0, 0) };
 
     public VisitantesPage(BaseDeDatos db, Usuario usuario)
     {
@@ -55,14 +57,13 @@ internal sealed class VisitantesPage : UserControl
         BackColor = Ui.Fondo;
         Padding = new Padding(24, 20, 24, 20);
 
-        // Formulario de ancho fijo a la izquierda (se escala con Windows) y lista en el resto. Sin divisor movible:
-        // así el formulario nunca queda más angosto que sus tarjetas, sin importar cuándo se muestre la pantalla.
-        var formulario = new Panel { Dock = DockStyle.Left, Width = AnchoTarjeta + 32, BackColor = Ui.Fondo };
-        formulario.Controls.Add(Formulario());
-        var lista = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Fondo, Padding = new Padding(12, 0, 0, 0) };
+        // La lista ocupa todo el ancho. El formulario se abre a la izquierda solo cuando se va a registrar algo.
+        _formulario = new Panel { Dock = DockStyle.Left, Width = AnchoTarjeta + 44, BackColor = Ui.Fondo, Padding = new Padding(0, 0, 12, 0), Visible = false };
+        _formulario.Controls.Add(Formulario());
+        var lista = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
         lista.Controls.Add(Lista());
         Controls.Add(lista);
-        Controls.Add(formulario);
+        Controls.Add(_formulario);
 
         _cedula.KeyDown += (_, e) =>
         {
@@ -86,11 +87,7 @@ internal sealed class VisitantesPage : UserControl
                 e.CellStyle!.ForeColor = Ui.Ambar;
         };
 
-        Load += (_, _) =>
-        {
-            Refrescar();
-            _cedula.Focus();
-        };
+        Load += (_, _) => Refrescar();
     }
 
     private Control Formulario()
@@ -158,7 +155,7 @@ internal sealed class VisitantesPage : UserControl
 
         var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 2, 0, 0), BackColor = Ui.Fondo };
         acciones.Controls.Add(Ui.Boton("Registrar ingreso", (_, _) => Registrar(), Ui.Estilo.Exito, 48));
-        acciones.Controls.Add(Ui.Boton("Limpiar", (_, _) => Limpiar(), Ui.Estilo.Secundario, 48));
+        acciones.Controls.Add(Ui.Boton("Cancelar", (_, _) => Cerrar(), Ui.Estilo.Secundario, 48));
         p.Controls.Add(acciones);
         p.Controls.Add(new Label { Text = "Atajo: Ctrl + Enter registra el ingreso", AutoSize = true, ForeColor = Ui.Gris, Font = Ui.Pequena, Margin = new Padding(0, 6, 0, 0) });
         return p;
@@ -169,7 +166,7 @@ internal sealed class VisitantesPage : UserControl
     /// <summary>Abre un ingreso nuevo desde Inicio, consultando la cédula si viene escaneada.</summary>
     public void NuevoIngreso(string? cedula)
     {
-        Limpiar();
+        Abrir();
         if (string.IsNullOrWhiteSpace(cedula)) return;
         _cedula.Text = cedula;
         ConsultarCedula();
@@ -195,11 +192,13 @@ internal sealed class VisitantesPage : UserControl
         filtros.Controls.Add(_conteo);
 
         var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
-        acciones.Controls.Add(new Label { Text = "Historial de visitas", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
+        acciones.Controls.Add(new Label { Text = "Visitantes", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
+        acciones.Controls.Add(Ui.Boton("+  Nuevo ingreso", (_, _) => Abrir(), Ui.Estilo.Exito));
         acciones.Controls.Add(Ui.Button("Registrar salida", (_, _) => RegistrarSalida(), primary: true));
         acciones.Controls.Add(Ui.Button("Ver foto", (_, _) => VerFoto()));
         if (_usuario.EsAdministrador)
             acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
+        acciones.Controls.Add(_resultado);
 
         panel.Controls.Add(_grid);
         panel.Controls.Add(filtros);
@@ -385,11 +384,24 @@ internal sealed class VisitantesPage : UserControl
         Visita? v = null;
         if (!Ui.Try(this, () => v = _visitas.RegistrarIngreso(ingreso)) || v is null) return;
 
-        Limpiar();
+        Cerrar();
         _buscarCedula.Text = "";
         Recargar();
-        _cedulaInfo.ForeColor = Ui.Verde;
-        _cedulaInfo.Text = $"Ingreso registrado: {v.NombreCompleto} a {v.Destino}, {Hora(v.Ingreso)}.";
+        _resultado.Text = $"✓ Ingreso registrado: {v.NombreCompleto} a {v.Destino}";
+    }
+
+    /// <summary>Muestra el formulario vacío para un ingreso nuevo.</summary>
+    private void Abrir()
+    {
+        _resultado.Text = "";
+        _formulario.Visible = true;
+        Limpiar();
+    }
+
+    private void Cerrar()
+    {
+        Limpiar();
+        _formulario.Visible = false;
     }
 
     private void Limpiar()
@@ -449,8 +461,9 @@ internal sealed class VisitantesPage : UserControl
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (keyData == (Keys.Control | Keys.Enter)) { Registrar(); return true; }
-        if (keyData == Keys.F2) { Limpiar(); return true; }
+        if (keyData == (Keys.Control | Keys.Enter) && _formulario.Visible) { Registrar(); return true; }
+        if (keyData == (Keys.Control | Keys.N)) { Abrir(); return true; }
+        if (keyData == Keys.Escape && _formulario.Visible) { Cerrar(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 }
