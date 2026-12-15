@@ -83,6 +83,7 @@ internal sealed class AvisoDialog : Form
 
         _canal.SelectedIndexChanged += (_, _) => Cargar();
         _canal.SelectedIndex = 0;
+        Ui.Escalar(this);
     }
 
     private static Label Etiqueta(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 10, 0, 2) };

@@ -75,6 +75,7 @@ internal sealed class AccesoForm : Form
         Controls.Add(layout);
         Controls.Add(header);
         Shown += (_, _) => (_primerUso ? _nombre : _usuario).Focus();
+        Ui.Escalar(this);
     }
 
     private static Label Etiqueta(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 10, 0, 2) };

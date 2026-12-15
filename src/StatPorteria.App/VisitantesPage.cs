@@ -56,10 +56,14 @@ internal sealed class VisitantesPage : UserControl
         BackColor = Ui.Fondo;
         Padding = new Padding(24, 20, 24, 20);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, BackColor = Ui.Fondo, SplitterWidth = 12 };
-        split.Panel1.Controls.Add(Formulario());
-        split.Panel2.Controls.Add(Lista());
-        Controls.Add(split);
+        // Formulario de ancho fijo a la izquierda (se escala con Windows) y lista en el resto. Sin divisor movible:
+        // así el formulario nunca queda más angosto que sus tarjetas, sin importar cuándo se muestre la pantalla.
+        var formulario = new Panel { Dock = DockStyle.Left, Width = AnchoTarjeta + 32, BackColor = Ui.Fondo };
+        formulario.Controls.Add(Formulario());
+        var lista = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Fondo, Padding = new Padding(12, 0, 0, 0) };
+        lista.Controls.Add(Lista());
+        Controls.Add(lista);
+        Controls.Add(formulario);
 
         _cedula.KeyDown += (_, e) =>
         {
@@ -85,8 +89,6 @@ internal sealed class VisitantesPage : UserControl
 
         Load += (_, _) =>
         {
-            // Se fija aquí porque antes de mostrarse el control aún no tiene su tamaño final.
-            split.SplitterDistance = AnchoTarjeta + 32;
             Refrescar();
             _cedula.Focus();
         };

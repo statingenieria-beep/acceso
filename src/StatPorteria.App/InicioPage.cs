@@ -194,6 +194,7 @@ internal sealed class InicioPage : UserControl
             lista.Controls.Add(new Label { Text = $"Y {total - todas.Count} más: búscalos en su pestaña.", Dock = DockStyle.Top, Height = 32, ForeColor = Ui.Gris });
         // Dock=Top apila al revés del orden en que se agregan.
         for (var i = todas.Count - 1; i >= 0; i--) lista.Controls.Add(todas[i]);
+        foreach (Control c in lista.Controls) Ui.Escalar(c); // se crean después de escalar la ventana
         lista.ResumeLayout();
     }
 
@@ -220,8 +221,8 @@ internal sealed class InicioPage : UserControl
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             e.Graphics.Clear(Color.White);
             using var br = new SolidBrush(fondoIcono);
-            e.Graphics.FillEllipse(br, 0, 0, 39, 39);
-            TextRenderer.DrawText(e.Graphics, circulo.Text, Ui.Bold, new Rectangle(0, 0, 40, 40), colorIcono,
+            e.Graphics.FillEllipse(br, 0, 0, circulo.Width - 1, circulo.Height - 1);
+            TextRenderer.DrawText(e.Graphics, circulo.Text, Ui.Bold, circulo.ClientRectangle, colorIcono,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
         fila.Controls.Add(circulo, 0, 0);

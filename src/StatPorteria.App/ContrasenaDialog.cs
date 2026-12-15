@@ -60,5 +60,6 @@ internal sealed class ContrasenaDialog : Form
         AcceptButton = aceptar;
         CancelButton = cancelar;
         Controls.Add(layout);
+        Ui.Escalar(this);
     }
 }

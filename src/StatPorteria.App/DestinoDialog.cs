@@ -40,5 +40,6 @@ internal sealed class DestinoDialog : Form
         AcceptButton = guardar;
         CancelButton = cancelar;
         Controls.Add(layout);
+        Ui.Escalar(this);
     }
 }

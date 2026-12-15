@@ -68,6 +68,7 @@ internal sealed class UsuarioDialog : Form
         AcceptButton = guardar;
         CancelButton = cancelar;
         Controls.Add(layout);
+        Ui.Escalar(this);
     }
 
     private static Label Etiqueta(string text, int top = 10) => new() { Text = text, AutoSize = true, Margin = new Padding(0, top, 0, 2) };

@@ -57,6 +57,7 @@ internal sealed class CambiarContrasenaDialog : Form
         AcceptButton = guardar;
         CancelButton = cancelar;
         Controls.Add(layout);
+        Ui.Escalar(this);
     }
 
     private static Label Etiqueta(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(0, 10, 0, 2) };

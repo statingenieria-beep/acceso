@@ -74,5 +74,6 @@ internal sealed class ImportacionDialog : Form
         Controls.Add(resumen);
         Controls.Add(botones);
         CancelButton = cancelar;
+        Ui.Escalar(this);
     }
 }

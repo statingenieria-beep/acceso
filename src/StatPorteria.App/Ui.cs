@@ -27,6 +27,27 @@ internal static class Ui
     public static readonly Font Numero = new("Segoe UI Semibold", 24f);
     public static readonly Font Pequena = new("Segoe UI", 9.5f);
 
+    /// <summary>
+    /// Escalado de Windows (1 = 100 %, 1,25 = 125 %…). Las pantallas se arman en píxeles de 96 ppp y luego se
+    /// escalan con <see cref="Escalar"/>; las letras ya crecen solas con el escalado.
+    /// </summary>
+    public static float Escala { get; private set; } = 1f;
+
+    public static void IniciarEscala()
+    {
+        using var g = Graphics.FromHwnd(IntPtr.Zero);
+        Escala = Math.Clamp(g.DpiX / 96f, 1f, 4f);
+    }
+
+    /// <summary>Convierte píxeles de diseño (96 ppp) a píxeles reales de la pantalla.</summary>
+    public static int Px(int valor) => (int)Math.Round(valor * Escala);
+
+    /// <summary>Escala tamaños, posiciones, márgenes y rellenos de un control y sus hijos.</summary>
+    public static void Escalar(Control control)
+    {
+        if (Math.Abs(Escala - 1f) > 0.01f) control.Scale(new SizeF(Escala, Escala));
+    }
+
     public enum Estilo { Secundario, Primario, Exito, Oscuro }
 
     public static Button Button(string text, EventHandler onClick, bool primary = false) =>
@@ -107,8 +128,8 @@ internal static class Ui
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             e.Graphics.Clear(circulo.Parent?.BackColor ?? Color.White);
             using var br = new SolidBrush(Blue);
-            e.Graphics.FillEllipse(br, 0, 0, 27, 27);
-            TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, new Rectangle(0, 0, 28, 28), Color.White,
+            e.Graphics.FillEllipse(br, 0, 0, circulo.Width - 1, circulo.Height - 1);
+            TextRenderer.DrawText(e.Graphics, circulo.Text, Bold, circulo.ClientRectangle, Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         };
         f.Controls.Add(circulo);
@@ -139,10 +160,10 @@ internal static class Ui
             CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-            ColumnHeadersHeight = 38,
+            ColumnHeadersHeight = Px(38),
             GridColor = Linea,
         };
-        g.RowTemplate.Height = 38;
+        g.RowTemplate.Height = Px(38);
         g.ColumnHeadersDefaultCellStyle.BackColor = Fondo;
         g.ColumnHeadersDefaultCellStyle.ForeColor = Gris;
         g.ColumnHeadersDefaultCellStyle.Font = Bold;
@@ -167,6 +188,8 @@ internal static class Ui
             HeaderText = header,
             FillWeight = weight,
             SortMode = DataGridViewColumnSortMode.NotSortable,
+            // El título siempre se lee completo; si no caben, aparece la barra para desplazarse a los lados.
+            MinimumWidth = TextRenderer.MeasureText(header, Bold).Width + Px(24),
         });
     }
 

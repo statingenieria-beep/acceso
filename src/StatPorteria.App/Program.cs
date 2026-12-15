@@ -9,6 +9,7 @@ internal static class Program
     private static void Main()
     {
         ApplicationConfiguration.Initialize();
+        Ui.IniciarEscala();
 
         var ruta = BaseDeDatos.RutaPorDefecto();
         byte[] clave;

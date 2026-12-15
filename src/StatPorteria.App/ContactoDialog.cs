@@ -87,5 +87,6 @@ internal sealed class ContactoDialog : Form
         AcceptButton = guardar;
         CancelButton = cancelar;
         Controls.Add(layout);
+        Ui.Escalar(this);
     }
 }

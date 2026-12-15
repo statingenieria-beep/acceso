@@ -42,5 +42,6 @@ internal sealed class EntregaDialog : Form
         CancelButton = cancelar;
         Controls.Add(layout);
         Shown += (_, _) => { recibe.Focus(); recibe.SelectAll(); };
+        Ui.Escalar(this);
     }
 }

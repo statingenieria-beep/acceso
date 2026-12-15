@@ -144,6 +144,15 @@ internal sealed class MainForm : Form
                 estadoCopia.Text = "No se pudo crear la copia automática: " + ex.Message;
             }
         };
+        Ui.Escalar(this);
+        // Que quepa en la pantalla: en portátiles o con escalado alto se abre maximizada.
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+        if (Width > area.Width || Height > area.Height)
+        {
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            WindowState = FormWindowState.Maximized;
+        }
     }
 
     /// <summary>Envía lo pendiente al servidor sin bloquear la pantalla. Los errores quedan en el estado.</summary>
