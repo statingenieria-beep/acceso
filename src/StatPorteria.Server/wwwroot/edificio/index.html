@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>STAT Portería · Mi edificio</title>
+<title>Portería STAT · Mi edificio</title>
+<link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/estilos.css">
 <link rel="stylesheet" href="edificio.css">
 <script src="edificio.js" defer></script>
@@ -11,7 +12,7 @@
 </head>
 <body>
 <header class="barra">
-  <div class="marca"><span class="logo">ST</span><div><strong id="nombre-edificio">STAT Portería</strong><small id="sync">Panel del administrador</small></div></div>
+  <div class="marca"><img class="logo" src="/marca/icono-oscuro.svg" alt=""><span class="wm">PORTERÍA<b>STAT</b></span><div class="contexto"><strong id="nombre-edificio">Mi edificio</strong><small id="sync">Panel del administrador</small></div></div>
   <div id="sesion" hidden>
     <label class="selector" id="selector" hidden>Edificio
       <select id="edificio-sel" aria-label="Edificio o portería que estás viendo"></select>
@@ -33,6 +34,7 @@
       <p class="error" id="l-error" role="alert"></p>
     </form>
     <p class="separado">¿Vas a usar Portería STAT en tus edificios? <button type="button" id="ir-registro" class="enlace">Crear una cuenta</button></p>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
   </section>
 
   <section id="vista-registro" class="tarjeta login" hidden>
@@ -56,6 +58,7 @@
       <p class="error" id="r-error" role="alert"></p>
     </form>
     <p class="separado">¿Ya tienes cuenta? <button type="button" id="ir-login" class="enlace">Entrar</button></p>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
   </section>
 
   <section id="vista-cuenta" hidden>

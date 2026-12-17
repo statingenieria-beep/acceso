@@ -5,8 +5,8 @@ namespace StatPorteria.App;
 /// <summary>Colores, fuentes y ayudas comunes de la interfaz.</summary>
 internal static class Ui
 {
-    public static readonly Color Navy = Color.FromArgb(0x16, 0x3C, 0x65);
-    public static readonly Color Blue = Color.FromArgb(0x17, 0x67, 0xA0);
+    public static readonly Color Navy = Color.FromArgb(0x0B, 0x1A, 0x33);   // Noche (marca Portería STAT)
+    public static readonly Color Blue = Color.FromArgb(0x00, 0x50, 0xFD);   // Azul STAT
     public static readonly Color Pale = Color.FromArgb(0xF4, 0xF7, 0xFA);
     public static readonly Color Fondo = Color.FromArgb(0xF3, 0xF6, 0xF9);
     public static readonly Color Borde = Color.FromArgb(0xD5, 0xDE, 0xE7);
@@ -40,6 +40,30 @@ internal static class Ui
     }
 
     /// <summary>Convierte píxeles de diseño (96 ppp) a píxeles reales de la pantalla.</summary>
+    /// <summary>Imagen de la marca incluida en el programa (carpeta Marca).</summary>
+    public static Image Marca(string archivo)
+    {
+        using var s = typeof(Ui).Assembly.GetManifestResourceStream("Marca." + archivo)
+            ?? throw new InvalidOperationException("Falta la imagen de marca " + archivo);
+        return new Bitmap(s);
+    }
+
+    private static Icon? _icono;
+
+    /// <summary>Ícono del programa (ventanas y barra de tareas).</summary>
+    public static Icon IconoApp
+    {
+        get
+        {
+            if (_icono is null)
+            {
+                using var s = typeof(Ui).Assembly.GetManifestResourceStream("Marca.porteria.ico")!;
+                _icono = new Icon(s);
+            }
+            return _icono;
+        }
+    }
+
     public static int Px(int valor) => (int)Math.Round(valor * Escala);
 
     /// <summary>Escala tamaños, posiciones, márgenes y rellenos de un control y sus hijos.</summary>
@@ -257,7 +281,7 @@ internal static class Ui
         }
         catch (Exception ex)
         {
-            MessageBox.Show(owner, "No se completó la operación.\n\n" + ex.Message, "STAT Portería",
+            MessageBox.Show(owner, "No se completó la operación.\n\n" + ex.Message, "Portería STAT",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         return false;

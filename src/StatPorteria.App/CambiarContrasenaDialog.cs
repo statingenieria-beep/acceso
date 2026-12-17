@@ -46,7 +46,7 @@ internal sealed class CambiarContrasenaDialog : Form
             }
             if (Ui.Try(this, () => usuarios.CambiarMiContrasena(usuario, actual.Text, nueva.Text)))
             {
-                MessageBox.Show(this, "Contraseña cambiada.", "STAT Portería", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Contraseña cambiada.", "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 DialogResult = DialogResult.OK;
             }
         }, primary: true);

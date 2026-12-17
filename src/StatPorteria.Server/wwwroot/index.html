@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>STAT Portería · Servidor</title>
+<title>Portería STAT · Servidor</title>
+<link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="estilos.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <header class="barra">
-  <div class="marca"><span class="logo">ST</span><div><strong>STAT Portería</strong><small>Edificios y licencias</small></div></div>
+  <div class="marca"><img class="logo" src="/marca/icono-oscuro.svg" alt=""><span class="wm">PORTERÍA<b>STAT</b></span><div class="contexto"><strong>Panel de STAT</strong><small>Edificios, licencias y cuentas</small></div></div>
   <div id="sesion" hidden><span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button></div>
 </header>
 
@@ -25,6 +26,7 @@
       <p class="error" id="l-error" role="alert"></p>
     </form>
     <p class="gris">¿Administras un edificio? Entra a <a href="/edificio/">Mi edificio</a>.</p>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
   </section>
 
   <section id="vista-configurar" class="tarjeta login" hidden>
