@@ -111,6 +111,9 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
 
         var yo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
         Assert.Equal("Ana Administradora", yo.GetProperty("nombre").GetString());
+        // Sin el programa en el servidor, la descarga avisa (en la imagen del NAS sí está).
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "descargas", "STAT-Porteria.exe")))
+            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/edificio/descargar")).StatusCode);
 
         var resumen = await c.GetFromJsonAsync<JsonElement>("/api/edificio/resumen");
         Assert.Equal(1, resumen.GetProperty("dentro").GetInt32());

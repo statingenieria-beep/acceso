@@ -49,3 +49,5 @@ button.enlace { background: none; border: 0; padding: 0; margin: 0; color: var(-
 .pasos code, #cta-codigo code { background: #EEF3FF; border-radius: 6px; padding: 2px 8px; font-size: 15px; }
 a.boton { display: inline-block; margin-left: 8px; background: var(--azul, #0050FD); color: #fff; border-radius: 8px; padding: 4px 12px; font-weight: 600; text-decoration: none; font-size: 14px; }
 #cta-edificios li .acciones { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.separado-arriba { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--linea); }
+#p-reportes a.boton { margin-left: 0; padding: 10px 16px; font-size: 15px; }

@@ -75,6 +75,11 @@ public static class ApiEdificio
             });
         });
 
+        // El administrador también puede bajar el programa (para reinstalar o agregar otro PC de portería).
+        g.MapGet("/descargar", (IConfiguration config) => Cuentas.ApiCuentas.RutaPrograma(config) is { } ruta
+            ? Results.File(ruta, "application/vnd.microsoft.portable-executable", "STAT Porteria.exe", enableRangeProcessing: true)
+            : Results.Json(new { error = "El programa aún no está disponible para descargar. Comunícate con STAT." }, statusCode: 404));
+
         g.MapGet("/accesos", async (AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(await admins.AccesosAsync(ctx.Request.Cookies[AdminsEdificio.Cookie]!, Actual(ctx).PuestoId, ct)));
 
