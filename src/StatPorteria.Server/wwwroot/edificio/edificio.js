@@ -56,6 +56,8 @@ function vacio(lista, texto) {
 // ---------- Sesión ----------
 
 function mostrarLogin() {
+  for (const v of ['vista-panel', 'vista-registro', 'vista-cuenta']) $(v).hidden = true;
+  $('selector').hidden = true;
   $('vista-panel').hidden = true;
   $('sesion').hidden = true;
   $('vista-login').hidden = false;
@@ -148,6 +150,8 @@ function iniciarActualizacion() {
 $('form-login').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   $('l-error').textContent = '';
+  // Con @ es una cuenta de cliente (correo); sin @, el usuario administrador del programa.
+  if ($('l-usuario').value.includes('@')) return entrarCuenta($('l-usuario').value, $('l-clave').value);
   try {
     await api('POST', '/sesion', { usuario: $('l-usuario').value, clave: $('l-clave').value });
     $('l-clave').value = '';
@@ -157,6 +161,7 @@ $('form-login').addEventListener('submit', async (ev) => {
 
 $('salir').addEventListener('click', async () => {
   try { await api('DELETE', '/sesion'); } catch { /* ya cerrada */ }
+  await cerrarCuenta();
   mostrarLogin();
 });
 
@@ -399,5 +404,5 @@ $('form-reporte').addEventListener('submit', (ev) => {
   });
 });
 
-// Al abrir: si ya hay sesión, directo al panel.
-api('GET', '/yo').then(() => mostrarPanel()).catch(() => mostrarLogin());
+// Al abrir: si ya hay sesión del programa, directo al panel; si hay sesión de cuenta, a la cuenta.
+api('GET', '/yo').then(() => mostrarPanel()).catch(() => mostrarCuentaSiHay());

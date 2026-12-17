@@ -1,0 +1,175 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace StatPorteria.Server.Tests;
+
+/// <summary>Registro de clientes en la web: STAT aprueba la cuenta y sus edificios reciben prueba de 30 días.</summary>
+[Collection(ColeccionServidor.Nombre)]
+public sealed class CuentasTests(ServidorFixture f)
+{
+    private const string Clave = "Clave-Cliente-1";
+
+    private static string CorreoNuevo() => $"cliente{Guid.NewGuid().ToString("N")[..8]}@ejemplo.com";
+
+    private HttpClient Cliente()
+    {
+        var c = f.Cliente();
+        c.DefaultRequestHeaders.Add("X-Stat", "1");
+        return c;
+    }
+
+    private async Task<(HttpClient Cliente, string Correo)> RegistradoAsync()
+    {
+        var c = Cliente();
+        var correo = CorreoNuevo();
+        var r = await c.PostAsJsonAsync("/api/cuenta/registro",
+            new { nombre = "Marta Ruiz", correo = correo.ToUpperInvariant(), telefono = "300 123 4567", empresa = "Administra SAS", clave = Clave });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        return (c, correo);
+    }
+
+    private async Task<Guid> IdCuentaAsync(HttpClient op, string correo) =>
+        (await op.GetFromJsonAsync<JsonElement>("/api/cuentas")).EnumerateArray()
+            .Single(x => x.GetProperty("correo").GetString() == correo).GetProperty("id").GetGuid();
+
+    private static async Task<string> ErrorAsync(HttpResponseMessage r)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!;
+    }
+
+    [Fact]
+    public async Task Cliente_se_registra_STAT_aprueba_y_crea_edificio_con_prueba()
+    {
+        var (c, correo) = await RegistradoAsync();
+
+        var yo = await c.GetFromJsonAsync<JsonElement>("/api/cuenta/yo");
+        Assert.Equal("pendiente", yo.GetProperty("cuenta").GetProperty("estado").GetString());
+        Assert.Equal(correo, yo.GetProperty("cuenta").GetProperty("correo").GetString()); // guardado en minúsculas
+
+        // Mientras está pendiente no crea edificios ni descarga el programa.
+        Assert.Contains("revisión", await ErrorAsync(await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Edificio Pino" })));
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/api/cuenta/descargar")).StatusCode);
+
+        var op = await f.OperadorAsync();
+        var id = await IdCuentaAsync(op, correo);
+        (await op.PostAsync($"/api/cuentas/{id}/aprobar", null)).EnsureSuccessStatusCode();
+
+        var nombre = "Pino " + Guid.NewGuid().ToString("N")[..6];
+        var r = await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre, direccion = "Calle 1 # 2-3" });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        var creado = await r.Content.ReadFromJsonAsync<JsonElement>();
+        var codigo = creado.GetProperty("codigo").GetString()!;
+        var lic = Assert.Single(creado.GetProperty("edificio").GetProperty("licencias").EnumerateArray());
+        Assert.Equal(1, lic.GetProperty("puestos").GetInt32());
+        var vence = DateOnly.Parse(lic.GetProperty("vence").GetString()!);
+        var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));
+        Assert.Equal(hoy.AddDays(30), vence);
+
+        // El mismo nombre en la misma cuenta no se repite.
+        Assert.Contains("ese nombre", await ErrorAsync(await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre })));
+
+        // Con ese código se activa el PC de portería.
+        var act = await f.Cliente().PostAsJsonAsync("/api/puestos/activar", new { codigo, nombre = "Portería" });
+        Assert.True(act.IsSuccessStatusCode, await act.Content.ReadAsStringAsync());
+        var edificios = await c.GetFromJsonAsync<JsonElement>("/api/cuenta/edificios");
+        var e = Assert.Single(edificios.EnumerateArray());
+        var licId = e.GetProperty("licencias")[0].GetProperty("id").GetGuid();
+        Assert.Equal(1, e.GetProperty("licencias")[0].GetProperty("puestosActivos").GetInt32());
+
+        // Código nuevo: el anterior deja de servir.
+        var nuevo = (await (await c.PostAsync($"/api/cuenta/licencias/{licId}/codigo", null)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("codigo").GetString();
+        Assert.NotEqual(codigo, nuevo);
+
+        // Otra cuenta (aprobada) no puede tocar esa licencia.
+        var (otra, correoOtra) = await RegistradoAsync();
+        (await op.PostAsync($"/api/cuentas/{await IdCuentaAsync(op, correoOtra)}/aprobar", null)).EnsureSuccessStatusCode();
+        Assert.Contains("no es de tu cuenta", await ErrorAsync(await otra.PostAsync($"/api/cuenta/licencias/{licId}/codigo", null)));
+        Assert.Empty((await otra.GetFromJsonAsync<JsonElement>("/api/cuenta/edificios")).EnumerateArray());
+
+        // STAT ve el edificio y su licencia de prueba.
+        var resumen = (await op.GetFromJsonAsync<JsonElement>("/api/licencias")).GetProperty("licencias").EnumerateArray();
+        Assert.Contains(resumen, l => l.GetProperty("edificio").GetString() == nombre && l.GetProperty("nota").GetString()!.StartsWith("Prueba 30 días"));
+    }
+
+    [Fact]
+    public async Task Descarga_el_programa_solo_si_esta_en_el_servidor()
+    {
+        var (c, correo) = await RegistradoAsync();
+        var op = await f.OperadorAsync();
+        (await op.PostAsync($"/api/cuentas/{await IdCuentaAsync(op, correo)}/aprobar", null)).EnsureSuccessStatusCode();
+
+        var carpeta = Path.Combine(AppContext.BaseDirectory, "descargas");
+        var archivo = Path.Combine(carpeta, "STAT-Porteria.exe");
+        if (File.Exists(archivo)) File.Delete(archivo);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/cuenta/descargar")).StatusCode);
+        Assert.False((await c.GetFromJsonAsync<JsonElement>("/api/cuenta/yo")).GetProperty("programaDisponible").GetBoolean());
+
+        Directory.CreateDirectory(carpeta);
+        await File.WriteAllBytesAsync(archivo, [0x4D, 0x5A, 1, 2, 3]);
+        try
+        {
+            var r = await c.GetAsync("/api/cuenta/descargar");
+            r.EnsureSuccessStatusCode();
+            Assert.Equal([0x4D, 0x5A, 1, 2, 3], await r.Content.ReadAsByteArrayAsync());
+            Assert.Equal("STAT Porteria.exe", r.Content.Headers.ContentDisposition?.FileNameStar ?? r.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await f.Cliente().GetAsync("/api/cuenta/descargar")).StatusCode);
+        }
+        finally { File.Delete(archivo); }
+    }
+
+    [Fact]
+    public async Task Registro_valida_datos_correo_repetido_y_csrf()
+    {
+        var (_, correo) = await RegistradoAsync();
+        Assert.Contains("Ya existe", await ErrorAsync(await Cliente().PostAsJsonAsync("/api/cuenta/registro",
+            new { nombre = "Otra Persona", correo, clave = Clave })));
+        Assert.Contains("correo", await ErrorAsync(await Cliente().PostAsJsonAsync("/api/cuenta/registro",
+            new { nombre = "Otra Persona", correo = "no-es-correo", clave = Clave })));
+        Assert.Contains("contraseña", await ErrorAsync(await Cliente().PostAsJsonAsync("/api/cuenta/registro",
+            new { nombre = "Otra Persona", correo = CorreoNuevo(), clave = "corta" })));
+
+        var sinCabecera = await f.Cliente().PostAsJsonAsync("/api/cuenta/registro",
+            new { nombre = "Otra Persona", correo = CorreoNuevo(), clave = Clave });
+        Assert.Equal(HttpStatusCode.Forbidden, sinCabecera.StatusCode);
+    }
+
+    [Fact]
+    public async Task Inicio_de_sesion_y_cuenta_rechazada()
+    {
+        var (c, correo) = await RegistradoAsync();
+
+        Assert.Equal("Correo o contraseña incorrectos.", await ErrorAsync(
+            await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = "Equivocada-1" })));
+        Assert.Equal("Correo o contraseña incorrectos.", await ErrorAsync(
+            await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo = CorreoNuevo(), clave = Clave })));
+
+        var otra = Cliente();
+        (await otra.PostAsJsonAsync("/api/cuenta/sesion", new { correo = correo.ToUpperInvariant(), clave = Clave })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await otra.GetAsync("/api/cuenta/yo")).StatusCode);
+
+        var op = await f.OperadorAsync();
+        (await op.PostAsync($"/api/cuentas/{await IdCuentaAsync(op, correo)}/rechazar", null)).EnsureSuccessStatusCode();
+
+        // Se cortan las sesiones abiertas y ya no puede entrar.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/cuenta/yo")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otra.GetAsync("/api/cuenta/yo")).StatusCode);
+        Assert.Contains("no fue aprobada", await ErrorAsync(
+            await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = Clave })));
+    }
+
+    [Fact]
+    public async Task Desde_internet_hay_registro_pero_no_revision_de_cuentas()
+    {
+        var c = Cliente();
+        c.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.9");
+        var r = await c.PostAsJsonAsync("/api/cuenta/registro", new { nombre = "Desde Internet", correo = CorreoNuevo(), clave = Clave });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+
+        var op = await f.OperadorAsync();
+        op.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.9");
+        Assert.Equal(HttpStatusCode.NotFound, (await op.GetAsync("/api/cuentas")).StatusCode);
+    }
+}

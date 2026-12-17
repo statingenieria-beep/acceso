@@ -47,6 +47,7 @@
   <section id="vista-panel" hidden>
     <nav class="pestanas" aria-label="Secciones">
       <button class="activa" data-pestana="vencimientos">Vencimientos</button>
+      <button data-pestana="cuentas">Cuentas <span id="n-pendientes" class="globo" hidden></span></button>
       <button data-pestana="edificios">Edificios y licencias</button>
       <button data-pestana="actividad">Actividad</button>
     </nav>
@@ -108,6 +109,15 @@
           <p id="d-recibidos" class="vacio"></p>
         </div>
       </div>
+    </div>
+
+    <div id="p-cuentas" class="tarjeta" hidden>
+      <h2>Cuentas de clientes</h2>
+      <p class="gris">Clientes que se registraron en porteria.mystatapp.com/edificio/. Apruebas cada cuenta una sola vez; después cada edificio que creen recibe una prueba de 30 días con 1 portería. Para ampliar o renovar, usa Vencimientos o Edificios y licencias.</p>
+      <table>
+        <thead><tr><th>Registro</th><th>Nombre</th><th>Correo</th><th>Teléfono</th><th>Empresa</th><th>Edificios</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody id="tabla-cuentas"></tbody>
+      </table>
     </div>
 
     <div id="p-actividad" class="tarjeta" hidden>

@@ -1,4 +1,5 @@
 using System.Reflection;
+using StatPorteria.Server.Cuentas;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Licencias;
 using StatPorteria.Server.Seguridad;
@@ -151,6 +152,9 @@ public static class Api
             await l.DesactivarPuestoAsync(Actual(ctx), id, ct);
             return Results.NoContent();
         });
+
+        // ---------- Cuentas de clientes (registro web) ----------
+        panel.MapRevisionCuentas(Actual);
 
         // ---------- Programa de portería (puestos) ----------
         app.MapPost("/api/puestos/activar", async (SolicitudActivacion s, LicenciasService l, CancellationToken ct) =>

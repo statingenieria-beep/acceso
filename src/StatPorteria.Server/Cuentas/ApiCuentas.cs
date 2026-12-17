@@ -1,0 +1,126 @@
+using StatPorteria.Server.Seguridad;
+
+namespace StatPorteria.Server.Cuentas;
+
+public sealed record SolicitudRegistro(string? Nombre, string? Correo, string? Telefono, string? Empresa, string? Clave);
+public sealed record SolicitudCuentaSesion(string? Correo, string? Clave);
+public sealed record SolicitudEdificioCuenta(string? Nombre, string? Direccion);
+
+/// <summary>
+/// Registro y cuenta de clientes en la web (/api/cuenta/*), y la revisión de cuentas en el panel de STAT
+/// (/api/cuentas/*, solo red local).
+/// </summary>
+public static class ApiCuentas
+{
+    private const string Clave = "stat.cuenta";
+    public const string ArchivoPrograma = "STAT-Porteria.exe";
+
+    private static Cuenta Actual(HttpContext ctx) => (Cuenta)ctx.Items[Clave]!;
+
+    private static void Cookie(HttpContext ctx, string token) =>
+        ctx.Response.Cookies.Append(CuentasService.Cookie, token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
+            Path = "/",
+            MaxAge = CuentasService.DuracionSesion,
+        });
+
+    private static object Vista(Cuenta c) => new { c.Nombre, c.Correo, c.Empresa, c.Estado };
+
+    /// <summary>Ruta del programa para descargar, si está en la imagen.</summary>
+    public static string? RutaPrograma(IConfiguration config)
+    {
+        var carpeta = config["STAT_DESCARGAS"] ?? Path.Combine(AppContext.BaseDirectory, "descargas");
+        var ruta = Path.Combine(carpeta, ArchivoPrograma);
+        return File.Exists(ruta) ? ruta : null;
+    }
+
+    public static void MapApiCuentas(this WebApplication app)
+    {
+        app.MapPost("/api/cuenta/registro", async (SolicitudRegistro s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers[Api.Api.CabeceraCsrf] != "1")
+                return Results.Json(new { error = "Solicitud rechazada." }, statusCode: StatusCodes.Status403Forbidden);
+            var (cuenta, token) = await cuentas.RegistrarAsync(s.Nombre, s.Correo, s.Telefono, s.Empresa, s.Clave, ct);
+            Cookie(ctx, token);
+            return Results.Ok(Vista(cuenta));
+        }).RequireRateLimiting("acceso");
+
+        app.MapPost("/api/cuenta/sesion", async (SolicitudCuentaSesion s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            if (ctx.Request.Headers[Api.Api.CabeceraCsrf] != "1")
+                return Results.Json(new { error = "Solicitud rechazada." }, statusCode: StatusCodes.Status403Forbidden);
+            var (cuenta, token) = await cuentas.IniciarSesionAsync(s.Correo, s.Clave, ct);
+            Cookie(ctx, token);
+            return Results.Ok(Vista(cuenta));
+        }).RequireRateLimiting("acceso");
+
+        var g = app.MapGroup("/api/cuenta").AddEndpointFilter(async (ctx, next) =>
+        {
+            var http = ctx.HttpContext;
+            var cuentas = http.RequestServices.GetRequiredService<CuentasService>();
+            if (await cuentas.DeTokenAsync(http.Request.Cookies[CuentasService.Cookie], http.RequestAborted) is not { } cuenta)
+                return Results.Json(new { error = "Inicia sesión." }, statusCode: StatusCodes.Status401Unauthorized);
+            if (!HttpMethods.IsGet(http.Request.Method) && http.Request.Headers[Api.Api.CabeceraCsrf] != "1")
+                return Results.Json(new { error = "Solicitud rechazada." }, statusCode: StatusCodes.Status403Forbidden);
+            http.Items[Clave] = cuenta;
+            return await next(ctx);
+        });
+
+        g.MapDelete("/sesion", async (CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            await cuentas.CerrarSesionAsync(ctx.Request.Cookies[CuentasService.Cookie], ct);
+            ctx.Response.Cookies.Delete(CuentasService.Cookie);
+            return Results.NoContent();
+        });
+
+        g.MapGet("/yo", (HttpContext ctx, IConfiguration config) => Results.Ok(new
+        {
+            cuenta = Vista(Actual(ctx)),
+            diasPrueba = CuentasService.DiasPrueba,
+            programaDisponible = RutaPrograma(config) is not null,
+        }));
+
+        g.MapGet("/edificios", async (CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(await cuentas.EdificiosAsync(Actual(ctx), ct)));
+
+        g.MapPost("/edificios", async (SolicitudEdificioCuenta s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            var (edificio, codigo) = await cuentas.CrearEdificioAsync(Actual(ctx), s.Nombre, s.Direccion, ct);
+            return Results.Ok(new { edificio, codigo });
+        });
+
+        g.MapPost("/licencias/{id:guid}/codigo", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { codigo = await cuentas.NuevoCodigoAsync(Actual(ctx), id, ct) }));
+
+        g.MapGet("/descargar", (HttpContext ctx, IConfiguration config) =>
+        {
+            if (Actual(ctx).Estado != "aprobada")
+                return Results.Json(new { error = "Tu cuenta aún está en revisión." }, statusCode: StatusCodes.Status403Forbidden);
+            return RutaPrograma(config) is { } ruta
+                ? Results.File(ruta, "application/vnd.microsoft.portable-executable", "STAT Porteria.exe", enableRangeProcessing: true)
+                : Results.Json(new { error = "El programa aún no está disponible para descargar. Comunícate con STAT." },
+                    statusCode: StatusCodes.Status404NotFound);
+        });
+    }
+
+    /// <summary>Revisión de cuentas desde el panel de STAT (se registran dentro del grupo protegido del panel).</summary>
+    public static void MapRevisionCuentas(this RouteGroupBuilder panel, Func<HttpContext, Operador> actual)
+    {
+        panel.MapGet("/cuentas", async (CuentasService cuentas, CancellationToken ct) => Results.Ok(await cuentas.ListarAsync(ct)));
+
+        panel.MapPost("/cuentas/{id:guid}/aprobar", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            await cuentas.RevisarAsync(actual(ctx), id, aprobar: true, ct);
+            return Results.NoContent();
+        });
+
+        panel.MapPost("/cuentas/{id:guid}/rechazar", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            await cuentas.RevisarAsync(actual(ctx), id, aprobar: false, ct);
+            return Results.NoContent();
+        });
+    }
+}

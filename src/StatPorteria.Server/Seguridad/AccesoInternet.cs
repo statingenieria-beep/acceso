@@ -7,10 +7,10 @@ namespace StatPorteria.Server.Seguridad;
 /// </summary>
 public static class AccesoInternet
 {
-    // Panel del administrador del edificio, programa de portería (activar, licencia, sincronizar) y salud.
+    // Panel del administrador del edificio, cuentas de clientes (registro), programa de portería (activar, licencia, sincronizar) y salud.
     private static readonly string[] Prefijos =
     [
-        "/edificio", "/api/edificio", "/api/sync", "/api/puestos", "/api/licencia/clave-publica", "/salud",
+        "/edificio", "/api/edificio", "/api/cuenta", "/api/sync", "/api/puestos", "/api/licencia/clave-publica", "/salud",
     ];
 
     // Archivos comunes que usa el panel del edificio.
