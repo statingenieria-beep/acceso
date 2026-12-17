@@ -22,6 +22,9 @@ public sealed class VisitasService
 
     public FotoStore Fotos { get; }
 
+    /// <summary>Nombre de esta portería (PC o celular); queda en el ingreso y en la salida de cada visita.</summary>
+    public string? Porteria { get; init; }
+
     /// <summary>Busca la cédula: nombres registrados y si ya tiene un ingreso activo. No registra nada.</summary>
     public ConsultaCedula ConsultarCedula(string? documento)
     {
@@ -111,13 +114,13 @@ public sealed class VisitasService
             var id = (long)Sql.Scalar(c, tx,
                 """
                 INSERT INTO visits(visitor_id, document, doc_mask, doc_enc, given_names, family_names, name_key, place_id,
-                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at, created_by, data_consent)
-                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at, $u, 1) RETURNING id
+                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at, created_by, data_consent, entry_gate)
+                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at, $u, 1, $gate) RETURNING id
                 """,
                 ("$v", visitorId), ("$d", huella), ("$m", mascara), ("$e", cifrado), ("$g", nombres), ("$f", apellidos),
                 ("$k", TextKeys.Key(nombres + " " + apellidos)), ("$p", place.Id), ("$c", contact?.Id),
                 ("$a", autorizo), ("$ha", n.AutorizoVisitado), ("$pl", placa), ("$ph", foto), ("$t", n.EsPrueba),
-                ("$at", ahora.ToString("O")), ("$u", _usuario.Id))!;
+                ("$at", ahora.ToString("O")), ("$u", _usuario.Id), ("$gate", Porteria))!;
 
             tx.Commit();
             return Leer(c, null, "v.id = $id", 1, ("$id", id)).Single();
@@ -133,8 +136,8 @@ public sealed class VisitasService
     {
         new ControlLicencia(_db).ExigirOperacion();
         using var c = _db.Abrir();
-        var n = Sql.Exec(c, null, "UPDATE visits SET exited_at = $now, exited_by = $u WHERE id = $id AND exited_at IS NULL",
-            ("$now", DateTime.UtcNow.ToString("O")), ("$u", _usuario.Id), ("$id", visitId));
+        var n = Sql.Exec(c, null, "UPDATE visits SET exited_at = $now, exited_by = $u, exit_gate = $gate WHERE id = $id AND exited_at IS NULL",
+            ("$now", DateTime.UtcNow.ToString("O")), ("$u", _usuario.Id), ("$gate", Porteria), ("$id", visitId));
         if (n == 0) throw new ValidationException("La visita seleccionada ya no está activa.");
         return Leer(c, null, "v.id = $id", 1, ("$id", visitId)).Single();
     }
@@ -202,7 +205,7 @@ public sealed class VisitasService
         var sql = """
             SELECT v.id, v.doc_mask, v.given_names, v.family_names, v.place_id, p.kind, p.label, v.contact_id,
                    ct.full_name, v.authorized_by, v.host_authorized, v.plate, v.photo, v.is_test, v.entered_at, v.exited_at,
-                   ue.username, us.username
+                   ue.username, us.username, v.entry_gate, v.exit_gate
             FROM visits v
             JOIN places p ON p.id = v.place_id
             LEFT JOIN contacts ct ON ct.id = v.contact_id
@@ -233,6 +236,8 @@ public sealed class VisitasService
                 Salida = r.IsDBNull(15) ? null : Sql.Utc(r.GetString(15)),
                 RegistroIngreso = r.NullableString(16),
                 RegistroSalida = r.NullableString(17),
+                PorteriaIngreso = r.NullableString(18),
+                PorteriaSalida = r.NullableString(19),
             });
         }
         return list;

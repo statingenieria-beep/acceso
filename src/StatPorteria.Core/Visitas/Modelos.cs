@@ -42,6 +42,9 @@ public sealed record Visita
     /// <summary>Usuario que registró el ingreso (vacío en registros anteriores a los usuarios).</summary>
     public string? RegistroIngreso { get; init; }
     public string? RegistroSalida { get; init; }
+    /// <summary>Portería (PC o celular) donde se registró el ingreso o la salida.</summary>
+    public string? PorteriaIngreso { get; init; }
+    public string? PorteriaSalida { get; init; }
 
     public string NombreCompleto => string.IsNullOrEmpty(Apellidos) ? Nombres : $"{Nombres} {Apellidos}";
     public bool Dentro => Salida is null;
