@@ -123,7 +123,8 @@ async function cargarLicencias() {
         if (!confirm('El código anterior dejará de servir para activar nuevos PC. ¿Continuar?')) return;
         const r = await api('POST', `/api/licencias/${l.id}/codigo`);
         mostrarCodigo(r.codigo);
-      }));
+      }),
+      boton('Eliminar', async () => { if (await eliminarLicencia(l, edificioActual.nombre)) await cargarLicencias(); }));
     tr.append(acciones);
     tbody.append(tr);
 
@@ -169,6 +170,15 @@ function masUnAnio(vence, hoy) {
   return base.toISOString().slice(0, 10);
 }
 
+/** Pide confirmación y borra la licencia. Devuelve true si se borró. */
+async function eliminarLicencia(l, edificio) {
+  const usados = l.puestosActivos ? ` Tiene ${l.puestosActivos} puesto(s) activo(s): dejarán de sincronizar y el programa pasará a modo consulta tras los días de gracia.` : '';
+  if (!confirm(`¿Eliminar esta licencia de ${edificio} (vence ${l.vence})?${usados} ` +
+    'También se borra del servidor la copia de datos que subieron sus puestos. Esto no se puede deshacer.')) return false;
+  await api('DELETE', `/api/licencias/${l.id}`);
+  return true;
+}
+
 async function renovarUnAnio(l, hoy) {
   const nueva = masUnAnio(l.vence, hoy);
   if (!confirm(`¿Renovar la licencia hasta el ${nueva}? El PC de portería recibe la renovación en su siguiente conexión.`)) return false;
@@ -197,7 +207,8 @@ async function cargarVencimientos() {
         const edificios = await api('GET', '/api/edificios');
         const e = edificios.find((x) => x.id === l.edificioId);
         if (e) await elegirEdificio(e);
-      }));
+      }),
+      boton('Eliminar', async () => { if (await eliminarLicencia(l, l.edificio)) await cargarVencimientos(); }));
     tr.append(el('td', l.edificio), el('td', estado, clase), el('td', l.vence), el('td', `${l.puestosActivos} de ${l.puestos}`),
       el('td', l.ultimoContacto ? fecha(l.ultimoContacto) : 'Nunca'), acciones);
     tbody.append(tr);
@@ -231,6 +242,18 @@ async function cargarCuentas() {
     if (c.estado !== 'rechazada') acciones.append(boton('Rechazar', async () => {
       if (!confirm(`¿Rechazar la cuenta de ${c.nombre}? Ya no podrá entrar. Sus edificios y licencias no se tocan.`)) return;
       await api('POST', `/api/cuentas/${c.id}/rechazar`); await cargarCuentas();
+    }));
+    acciones.append(boton('Contraseña temporal', async () => {
+      const clave = prompt(`Escribe una contraseña temporal para ${c.nombre} (mínimo 8 caracteres). Al entrar, el sistema le pedirá cambiarla.`);
+      if (!clave) return;
+      await api('POST', `/api/cuentas/${c.id}/clave`, { clave });
+      alert(`Listo. Dile a ${c.nombre} que entre con su correo ${c.correo} y esa contraseña; el sistema le pedirá cambiarla.`);
+      await cargarCuentas();
+    }));
+    acciones.append(boton('Eliminar', async () => {
+      if (!confirm(`¿Eliminar la cuenta de ${c.nombre} (${c.correo})? Ya no podrá entrar y esto no se puede deshacer. ` +
+        'Sus edificios y licencias NO se borran: quedan en "Edificios y licencias" sin dueño.')) return;
+      await api('DELETE', `/api/cuentas/${c.id}`); await cargarCuentas();
     }));
     tr.append(el('td', fecha(c.creada)), el('td', c.nombre), el('td', c.correo), el('td', c.telefono || ''), el('td', c.empresa || ''),
       el('td', String(c.edificios)), el('td', nombresEstado[c.estado] || c.estado, clasesEstado[c.estado]), acciones);

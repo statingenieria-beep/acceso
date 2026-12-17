@@ -69,8 +69,11 @@ async function mostrarPanel() {
   $('vista-login').hidden = true;
   $('vista-panel').hidden = false;
   $('sesion').hidden = false;
+  $('vista-cuenta').hidden = true;
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
+  // Entró desde su cuenta de cliente: puede volver a ella.
+  $('ir-cuenta').hidden = !yo.desdeCuenta;
   pintarYo(yo);
   await cargarAccesos();
   await cargarResumen();
@@ -157,6 +160,12 @@ $('form-login').addEventListener('submit', async (ev) => {
     $('l-clave').value = '';
     await mostrarPanel();
   } catch (e) { $('l-error').textContent = e.message; }
+});
+
+$('ir-cuenta').addEventListener('click', async () => {
+  try { await api('DELETE', '/sesion'); } catch { /* ya cerrada */ }
+  $('ir-cuenta').hidden = true;
+  await mostrarCuentaSiHay();
 });
 
 $('salir').addEventListener('click', async () => {

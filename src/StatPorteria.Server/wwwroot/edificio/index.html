@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>STAT Portería · Mi edificio</title>
-<link rel="stylesheet" href="/estilos.css">
-<link rel="stylesheet" href="edificio.css">
-<script src="edificio.js" defer></script>
-<script src="cuenta.js" defer></script>
+<title>Portería STAT · Mi edificio</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/estilos.css?v=1.8.4">
+<link rel="stylesheet" href="edificio.css?v=1.8.4">
+<script src="edificio.js?v=1.8.4" defer></script>
+<script src="cuenta.js?v=1.8.4" defer></script>
 </head>
 <body>
 <header class="barra">
-  <div class="marca"><span class="logo">ST</span><div><strong id="nombre-edificio">STAT Portería</strong><small id="sync">Panel del administrador</small></div></div>
+  <div class="marca"><img class="logo" src="/marca/icono-oscuro.svg" alt=""><span class="wm">PORTERÍA<b>STAT</b></span><div class="contexto"><strong id="nombre-edificio">Mi edificio</strong><small id="sync">Panel del administrador</small></div></div>
   <div id="sesion" hidden>
     <label class="selector" id="selector" hidden>Edificio
       <select id="edificio-sel" aria-label="Edificio o portería que estás viendo"></select>
     </label>
-    <span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button>
+    <span id="quien"></span><button id="ir-cuenta" class="sec" hidden>Mi cuenta</button><button id="salir" class="sec">Cerrar sesión</button>
   </div>
 </header>
 
@@ -33,6 +34,7 @@
       <p class="error" id="l-error" role="alert"></p>
     </form>
     <p class="separado">¿Vas a usar Portería STAT en tus edificios? <button type="button" id="ir-registro" class="enlace">Crear una cuenta</button></p>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
   </section>
 
   <section id="vista-registro" class="tarjeta login" hidden>
@@ -56,9 +58,22 @@
       <p class="error" id="r-error" role="alert"></p>
     </form>
     <p class="separado">¿Ya tienes cuenta? <button type="button" id="ir-login" class="enlace">Entrar</button></p>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
   </section>
 
   <section id="vista-cuenta" hidden>
+    <div id="cta-cambiar" class="tarjeta" hidden>
+      <h2>Crea tu nueva contraseña</h2>
+      <p>Entraste con una contraseña temporal que te dio STAT. Por seguridad, cámbiala ahora para continuar.</p>
+      <form id="form-cta-clave">
+        <label>Contraseña temporal <input id="cc-actual" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <label>Nueva contraseña (mínimo 8 caracteres) <input id="cc-nueva" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+        <label>Repite la nueva contraseña <input id="cc-repetir" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+        <button type="submit">Guardar contraseña</button>
+      </form>
+      <p class="error" id="cc-error" role="alert"></p>
+    </div>
+
     <div id="cta-pendiente" class="tarjeta" hidden>
       <h2>Tu cuenta está en revisión</h2>
       <p>Gracias por registrarte. STAT revisa cada cuenta nueva y te contactará pronto. Cuando esté aprobada, entra de nuevo aquí para crear tus edificios y descargar el programa.</p>
@@ -71,7 +86,7 @@
           <li>Crea tu edificio abajo. Recibes un <strong>código de activación</strong> y 30 días de prueba.</li>
           <li>Descarga el programa e instálalo en el PC de la portería. <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar programa</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
           <li>En el programa, abre <strong>Servidor y nube</strong> y escribe la dirección <code id="cta-url"></code> y el código de activación.</li>
-          <li>Para ver los datos del edificio aquí, entra con el usuario administrador que creaste en el programa.</li>
+          <li>Cuando el programa ya tenga su administrador, usa <strong>Ver datos</strong> en tu edificio para ver visitas, correspondencia, directorio y reportes, sin otra contraseña.</li>
         </ol>
       </div>
 
@@ -104,7 +119,7 @@
       <button data-p="visitas" class="activa">Visitantes</button>
       <button data-p="correspondencia">Correspondencia</button>
       <button data-p="directorio">Directorio</button>
-      <button data-p="reportes">Reporte mensual</button>
+      <button data-p="reportes">Reporte y programa</button>
     </nav>
     <p class="error" id="error-general" role="alert"></p>
 
@@ -149,6 +164,9 @@
         <label class="check"><input id="r-pruebas" type="checkbox"> Incluir registros de prueba</label>
         <button type="submit">Descargar Excel</button>
       </form>
+      <h2 class="separado-arriba">Programa de portería</h2>
+      <p class="gris">Para instalarlo en otro PC de portería o reinstalarlo. Al abrirlo, en <strong>Servidor y nube</strong> se escribe la dirección de esta página y el código de activación.</p>
+      <a class="boton" href="/api/edificio/descargar">Descargar programa</a>
     </div>
   </section>
 </main>

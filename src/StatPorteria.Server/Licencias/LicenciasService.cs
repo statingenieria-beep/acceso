@@ -183,6 +183,35 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>
+    /// Borra la licencia, sus puestos y lo que esos puestos subieron al servidor (copia de datos, sesiones web y cambios
+    /// pendientes). Los PC que la usaban dejan de sincronizar; sus datos locales no se tocan. El edificio se conserva.
+    /// </summary>
+    public async Task EliminarLicenciaAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
+        const string Puestos = "SELECT id FROM puestos WHERE licencia_id = $1";
+        string[] pasos =
+        [
+            $"DELETE FROM comandos_puesto WHERE puesto_id IN ({Puestos})",
+            $"DELETE FROM sesiones_edificio_accesos WHERE puesto_id IN ({Puestos})",
+            $"DELETE FROM sesiones_edificio WHERE puesto_id IN ({Puestos})",
+            $"DELETE FROM datos_edificio WHERE puesto_id IN ({Puestos})",
+            "DELETE FROM puestos WHERE licencia_id = $1",
+            "DELETE FROM licencias WHERE id = $1",
+        ];
+        foreach (var sql in pasos)
+        {
+            await using var d = new NpgsqlCommand(sql, c, tx);
+            d.Parameters.AddWithValue(licenciaId);
+            await d.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, edificio, "Licencia eliminada", null, ct);
+        await tx.CommitAsync(ct);
+    }
+
     /// <summary>Genera un código nuevo (el anterior deja de servir). Los puestos ya activados siguen funcionando.</summary>
     public async Task<string> NuevoCodigoAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
     {

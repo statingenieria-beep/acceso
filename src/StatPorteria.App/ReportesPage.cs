@@ -120,8 +120,8 @@ internal sealed class ReportesPage : UserControl
         if (pass.ShowDialog(this) != DialogResult.OK) return;
         using var dlg = new SaveFileDialog
         {
-            Title = "Guardar copia de seguridad de STAT Portería",
-            Filter = $"Copia de STAT Portería (*{Respaldos.Extension})|*{Respaldos.Extension}",
+            Title = "Guardar copia de seguridad de Portería STAT",
+            Filter = $"Copia de Portería STAT (*{Respaldos.Extension})|*{Respaldos.Extension}",
             FileName = $"STAT-Porteria-copia-{DateTime.Now:yyyyMMdd-HHmm}{Respaldos.Extension}",
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -139,7 +139,7 @@ internal sealed class ReportesPage : UserControl
         using var dlg = new OpenFileDialog
         {
             Title = "Elegir copia de seguridad",
-            Filter = $"Copia de STAT Portería (*{Respaldos.Extension})|*{Respaldos.Extension}",
+            Filter = $"Copia de Portería STAT (*{Respaldos.Extension})|*{Respaldos.Extension}",
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
@@ -183,7 +183,7 @@ internal sealed class ReportesPage : UserControl
             $"  • {resumen.Fotos} fotos\n" +
             (resumen.Fecha is { } f ? $"  • Último movimiento: {f:dd/MM/yyyy HH:mm}\n" : "") +
             "\nSe reemplazarán TODOS los datos actuales por los de la copia. Antes se guarda una copia del estado actual " +
-            "en Copias (\"antes-de-restaurar\").\n\nAl terminar, STAT Portería se reiniciará.\n\n¿Restaurar?";
+            "en Copias (\"antes-de-restaurar\").\n\nAl terminar, Portería STAT se reiniciará.\n\n¿Restaurar?";
         if (!Ui.Confirm(this, texto, "Restaurar copia de seguridad")) return;
 
         Cursor = Cursors.WaitCursor;
@@ -196,7 +196,7 @@ internal sealed class ReportesPage : UserControl
         }
         finally { Cursor = Cursors.Default; }
 
-        MessageBox.Show(this, "Copia restaurada. STAT Portería se reiniciará.", "Restauración completada",
+        MessageBox.Show(this, "Copia restaurada. Portería STAT se reiniciará.", "Restauración completada",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
         Application.Restart();
     }

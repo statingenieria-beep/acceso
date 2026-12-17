@@ -15,19 +15,22 @@ public static class ApiEdificio
 
     private static AdminEdificio Actual(HttpContext ctx) => (AdminEdificio)ctx.Items[Clave]!;
 
+    public static void PonerCookie(HttpContext ctx, string token) =>
+        ctx.Response.Cookies.Append(AdminsEdificio.Cookie, token, new CookieOptions
+        {
+            HttpOnly = true,
+            SameSite = SameSiteMode.Strict,
+            Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
+            Path = "/",
+            MaxAge = AdminsEdificio.DuracionSesion,
+        });
+
     public static void MapApiEdificio(this WebApplication app)
     {
         app.MapPost("/api/edificio/sesion", async (SolicitudSesion s, AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
         {
             var (admin, token) = await admins.IniciarSesionAsync(s.Usuario, s.Clave, ct);
-            ctx.Response.Cookies.Append(AdminsEdificio.Cookie, token, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Strict,
-                Secure = ctx.Request.IsHttps || ctx.Request.Headers["X-Forwarded-Proto"] == "https",
-                Path = "/",
-                MaxAge = AdminsEdificio.DuracionSesion,
-            });
+            PonerCookie(ctx, token);
             return Results.Ok(new { admin.Usuario, admin.Nombre, admin.Edificio });
         }).RequireRateLimiting("acceso");
 
@@ -65,7 +68,7 @@ public static class ApiEdificio
             await r.ReadAsync(ct);
             return Results.Ok(new
             {
-                a.Usuario, a.Nombre, a.Edificio,
+                a.Usuario, a.Nombre, a.Edificio, a.DesdeCuenta,
                 puesto = r.GetString(1),
                 ultimaSync = r.IsDBNull(0) ? (DateTime?)null : r.GetDateTime(0),
                 programa = r.IsDBNull(2) ? null : r.GetString(2),
@@ -74,6 +77,11 @@ public static class ApiEdificio
                 licencia = new { vence = r.GetFieldValue<DateOnly>(3), estado = r.GetString(4), puestos = r.GetInt32(5), puestosActivos = r.GetInt32(6) },
             });
         });
+
+        // El administrador también puede bajar el programa (para reinstalar o agregar otro PC de portería).
+        g.MapGet("/descargar", (IConfiguration config) => Cuentas.ApiCuentas.RutaPrograma(config) is { } ruta
+            ? Results.File(ruta, "application/vnd.microsoft.portable-executable", "STAT Porteria.exe", enableRangeProcessing: true)
+            : Results.Json(new { error = "El programa aún no está disponible para descargar. Comunícate con STAT." }, statusCode: 404));
 
         g.MapGet("/accesos", async (AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(await admins.AccesosAsync(ctx.Request.Cookies[AdminsEdificio.Cookie]!, Actual(ctx).PuestoId, ct)));

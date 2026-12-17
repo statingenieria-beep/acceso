@@ -179,6 +179,12 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
         DROP INDEX ux_edificios_nombre;
         CREATE UNIQUE INDEX ux_edificios_nombre ON edificios (coalesce(cuenta_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(nombre)) WHERE activo;
         """,
+
+        // 8: STAT puede dar una contraseña temporal a una cuenta; el cliente la cambia al entrar.
+        "ALTER TABLE cuentas ADD COLUMN debe_cambiar boolean NOT NULL DEFAULT false;",
+
+        // 9: el dueño de la cuenta abre el panel de sus edificios sin el usuario del programa.
+        "ALTER TABLE sesiones_edificio ADD COLUMN cuenta_id uuid REFERENCES cuentas(id) ON DELETE CASCADE;",
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

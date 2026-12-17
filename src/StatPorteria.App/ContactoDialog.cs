@@ -49,7 +49,7 @@ internal sealed class ContactoDialog : Form
         Field("Correo (opcional)", correo);
         layout.Controls.Add(new Label
         {
-            Text = "Marca solo los canales que la persona autorizó. STAT Portería no envía avisos automáticos.",
+            Text = "Marca solo los canales que la persona autorizó. Portería STAT no envía avisos automáticos.",
             AutoSize = true,
             MaximumSize = new Size(340, 0),
             ForeColor = Color.DimGray,

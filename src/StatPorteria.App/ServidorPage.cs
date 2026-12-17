@@ -117,7 +117,7 @@ internal sealed class ServidorPage : UserControl
             _codigo.Clear();
             MessageBox.Show(this, $"Listo. Este PC quedó activado para {datos.Edificio} como \"{datos.Puesto}\".\n\n" +
                                   "Ahora se enviarán los datos existentes; puede tardar un poco la primera vez.",
-                "STAT Portería", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Refrescar();
             await _sincronizarAhora();
         }
@@ -127,7 +127,7 @@ internal sealed class ServidorPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "No se pudo activar.\n\n" + ex.Message, "STAT Portería", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "No se pudo activar.\n\n" + ex.Message, "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {

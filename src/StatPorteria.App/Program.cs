@@ -20,9 +20,9 @@ internal static class Program
         catch (Exception)
         {
             MessageBox.Show(
-                "No se pudo abrir la clave de los datos de STAT Portería con este usuario de Windows.\n\n" +
+                "No se pudo abrir la clave de los datos de Portería STAT con este usuario de Windows.\n\n" +
                 "Abre la aplicación con el usuario de Windows que la instaló, o restaura una copia de seguridad con contraseña.",
-                "STAT Portería", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
@@ -34,8 +34,8 @@ internal static class Program
         catch (Exception ex)
         {
             MessageBox.Show(
-                "No se pudo abrir la base de datos de STAT Portería.\n\n" + ex.Message,
-                "STAT Portería", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "No se pudo abrir la base de datos de Portería STAT.\n\n" + ex.Message,
+                "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 

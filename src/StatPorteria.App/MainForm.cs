@@ -32,7 +32,8 @@ internal sealed class MainForm : Form
     {
         _db = db;
         _sync = new SincronizacionService(db);
-        Text = "STAT Portería";
+        Text = "Portería STAT";
+        Icon = Ui.IconoApp;
         Font = Ui.Base;
         MinimumSize = new Size(1100, 680);
         Size = new Size(1366, 800);
@@ -72,21 +73,24 @@ internal sealed class MainForm : Form
         var alternar = new OpcionMenu("\uE700", "Recoger menú");
 
         var marca = new Panel { Dock = DockStyle.Top, Height = 58, BackColor = Ui.Navy };
-        var logo = new Label
+        // Marca: ícono propio (órbita y puerta) y "PORTERÍA · un producto de STAT". Imágenes a 2x para pantallas con escala.
+        var logo = new PictureBox
         {
-            Text = "ST", Size = new Size(38, 38), Location = new Point(4, 4), TextAlign = ContentAlignment.MiddleCenter,
-            BackColor = Color.White, ForeColor = Ui.Navy, Font = Ui.Bold,
+            Image = Ui.Marca("menu-icono.png"), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(42, 42), Location = new Point(2, 2),
+            BackColor = Ui.Navy,
         };
-        var nombreApp = new Label { Text = "STAT Portería", Font = Ui.H2, ForeColor = Color.White, AutoSize = true, Location = new Point(50, 2) };
-        var lema = new Label { Text = "Visitantes y correspondencia", Font = Ui.Pequena, ForeColor = Ui.MenuTexto, AutoSize = true, Location = new Point(51, 26) };
+        var nombreApp = new PictureBox
+        {
+            Image = Ui.Marca("menu-nombre.png"), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(130, 41), Location = new Point(50, 4),
+            BackColor = Ui.Navy,
+        };
         marca.Controls.Add(logo);
         marca.Controls.Add(nombreApp);
-        marca.Controls.Add(lema);
 
         var pie = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = Ui.Navy, Padding = new Padding(6, 12, 0, 0) };
         pie.Paint += (_, e) =>
         {
-            using var pen = new Pen(Color.FromArgb(0x2E, 0x56, 0x82));
+            using var pen = new Pen(Color.FromArgb(0x24, 0x39, 0x5E));
             e.Graphics.DrawLine(pen, 0, 0, pie.Width, 0);
         };
         void CambiarClave()
@@ -136,7 +140,7 @@ internal sealed class MainForm : Form
             menu.Padding = compacto
                 ? new Padding(Ui.Px(10), Ui.Px(12), Ui.Px(10), Ui.Px(16))
                 : new Padding(Ui.Px(14), Ui.Px(12), Ui.Px(14), Ui.Px(16));
-            nombreApp.Visible = lema.Visible = !compacto;
+            nombreApp.Visible = !compacto;
             logo.Left = compacto ? (menu.ClientSize.Width - menu.Padding.Horizontal - logo.Width) / 2 : Ui.Px(4);
             datos.Visible = !compacto;
             cuenta.Visible = compacto;

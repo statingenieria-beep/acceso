@@ -12,11 +12,18 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>STAT Porteria</AssemblyName>
     <RootNamespace>StatPorteria.App</RootNamespace>
-    <Product>STAT Portería</Product>
+    <Product>Portería STAT</Product>
     <Company>STAT S.A.S.</Company>
-    <Version>1.3.1</Version>
+    <Version>1.4.0</Version>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+    <ApplicationIcon>Marca\porteria.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Marca Portería STAT: ícono órbita y puerta, nombre y sello "un producto de STAT". -->
+    <EmbeddedResource Include="Marca\*.png" LogicalName="Marca.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Marca\porteria.ico" LogicalName="Marca.porteria.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\StatPorteria.Core\StatPorteria.Core.csproj" />

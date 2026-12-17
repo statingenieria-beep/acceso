@@ -4,7 +4,7 @@ namespace StatPorteria.App;
 internal sealed class OpcionMenu : Control
 {
     private static readonly Font Iconos = new("Segoe MDL2 Assets", 13f);
-    private static readonly Color Hover = Color.FromArgb(0x23, 0x4B, 0x78);
+    private static readonly Color Hover = Color.FromArgb(0x1A, 0x31, 0x59);
     private bool _seleccionada;
     private bool _encima;
 

@@ -111,6 +111,9 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
 
         var yo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
         Assert.Equal("Ana Administradora", yo.GetProperty("nombre").GetString());
+        // Sin el programa en el servidor, la descarga avisa (en la imagen del NAS sí está).
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "descargas", "STAT-Porteria.exe")))
+            Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/edificio/descargar")).StatusCode);
 
         var resumen = await c.GetFromJsonAsync<JsonElement>("/api/edificio/resumen");
         Assert.Equal(1, resumen.GetProperty("dentro").GetInt32());
@@ -217,6 +220,63 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         });
         var nuevo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio");
         Assert.Contains(nuevo.EnumerateArray(), p => p.GetProperty("destino").GetString() == "Oficina 301");
+    }
+
+    [Fact]
+    public async Task El_dueno_de_la_cuenta_abre_su_edificio_sin_otra_clave()
+    {
+        async Task<(HttpClient Cliente, string Correo)> CuentaAprobadaAsync()
+        {
+            var c = f.Cliente();
+            c.DefaultRequestHeaders.Add("X-Stat", "1");
+            var correo = $"duena{Guid.NewGuid().ToString("N")[..8]}@ejemplo.com";
+            (await c.PostAsJsonAsync("/api/cuenta/registro", new { nombre = "Diana Dueña", correo, clave = "Clave-Cuenta-1" })).EnsureSuccessStatusCode();
+            var op = await f.OperadorAsync();
+            var id = (await op.GetFromJsonAsync<JsonElement>("/api/cuentas")).EnumerateArray()
+                .Single(x => x.GetProperty("correo").GetString() == correo).GetProperty("id").GetGuid();
+            (await op.PostAsync($"/api/cuentas/{id}/aprobar", null)).EnsureSuccessStatusCode();
+            return (c, correo);
+        }
+
+        var (cuenta, correo) = await CuentaAprobadaAsync();
+        var creado = await (await cuenta.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Robles " + Guid.NewGuid().ToString("N")[..6] }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var edificio = creado.GetProperty("edificio").GetProperty("id").GetGuid();
+
+        // Sin programa instalado todavía no hay datos que ver.
+        var antes = await cuenta.PostAsync($"/api/cuenta/edificios/{edificio}/panel", null);
+        Assert.Equal(HttpStatusCode.BadRequest, antes.StatusCode);
+        Assert.Contains("instala el programa", (await antes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+
+        // La portería activa el programa con el código y crea su administrador.
+        var db = new BaseDeDatos(Path.Combine(_dir, "cuenta", "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var admin = new UsuariosService(db) { Iteraciones = 10_000 }.CrearPrimerAdministrador(_admin, "Ana Administradora", Clave);
+        new DirectorioService(db, admin).GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre 1 - 101" });
+        var sync = new SincronizacionService(db);
+        await sync.ActivarAsync(admin, "http://localhost", creado.GetProperty("codigo").GetString()!, "Portería", _ => new ServidorHttp(f.Cliente()));
+        Assert.Null((await sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+
+        (await cuenta.PostAsync($"/api/cuenta/edificios/{edificio}/panel", null)).EnsureSuccessStatusCode();
+        var yo = await cuenta.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
+        Assert.True(yo.GetProperty("desdeCuenta").GetBoolean());
+        Assert.Equal(correo, yo.GetProperty("usuario").GetString());
+        Assert.Single((await cuenta.GetFromJsonAsync<JsonElement>("/api/edificio/directorio")).EnumerateArray());
+
+        // Sus cambios al directorio llegan al PC.
+        (await cuenta.PostAsJsonAsync("/api/edificio/destinos", new { tipo = 2, nombre = "302" })).EnsureSuccessStatusCode();
+        Assert.Null((await sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        Assert.Contains(new DirectorioService(db, admin).ListarDestinos(), p => p.Label == "302");
+
+        // Otra cuenta no puede abrirlo.
+        var (otra, _) = await CuentaAprobadaAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await otra.PostAsync($"/api/cuenta/edificios/{edificio}/panel", null)).StatusCode);
+
+        // Si STAT elimina la cuenta, ese acceso se corta.
+        var op = await f.OperadorAsync();
+        var idCuenta = (await op.GetFromJsonAsync<JsonElement>("/api/cuentas")).EnumerateArray()
+            .Single(x => x.GetProperty("correo").GetString() == correo).GetProperty("id").GetGuid();
+        (await op.DeleteAsync($"/api/cuentas/{idCuenta}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cuenta.GetAsync("/api/edificio/yo")).StatusCode);
     }
 
     [Fact]

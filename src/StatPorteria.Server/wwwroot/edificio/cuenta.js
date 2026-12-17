@@ -50,9 +50,17 @@ async function mostrarCuenta() {
   $('vista-cuenta').hidden = false;
   $('sesion').hidden = false;
   $('selector').hidden = true;
+  $('ir-cuenta').hidden = true;
   $('quien').textContent = c.nombre;
   $('nombre-edificio').textContent = 'Mi cuenta';
   $('sync').textContent = c.empresa ? `${c.empresa} · ${c.correo}` : c.correo;
+  $('cta-cambiar').hidden = !c.debeCambiar;
+  if (c.debeCambiar) {
+    $('cta-pendiente').hidden = true;
+    $('cta-aprobada').hidden = true;
+    $('cc-actual').focus();
+    return;
+  }
   const aprobada = c.estado === 'aprobada';
   $('cta-pendiente').hidden = aprobada;
   $('cta-aprobada').hidden = !aprobada;
@@ -81,6 +89,13 @@ async function cargarEdificiosCuenta() {
     const li = el('li');
     li.append(celda(e.nombre, e.direccion || ''));
     if (e.licencias.length === 0) li.append(celda('Sin licencia', 'Comunícate con STAT'));
+    const ver = el('button', 'Ver datos', 'peq sinmargen');
+    ver.title = 'Visitas, correspondencia, directorio y reportes de este edificio';
+    ver.addEventListener('click', () => accionCuenta(async () => {
+      await apiCuenta('POST', `/edificios/${e.id}/panel`);
+      $('cta-codigo').hidden = true;
+      await mostrarPanel();
+    }));
     for (const l of e.licencias) {
       const [texto, color] = textoLicenciaCuenta(l);
       const d = el('div');
@@ -98,6 +113,9 @@ async function cargarEdificiosCuenta() {
       acciones.append(b);
       li.append(acciones);
     }
+    const caja = el('div', null, 'acciones');
+    caja.append(ver);
+    li.append(caja);
     ul.append(li);
   }
   if (edificios.length === 0) {
@@ -134,6 +152,18 @@ $('form-registro').addEventListener('submit', async (ev) => {
     ev.target.reset();
     await mostrarCuenta();
   } catch (e) { $('r-error').textContent = e.message; }
+});
+
+$('form-cta-clave').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('cc-error').textContent = '';
+  const actual = $('cc-actual').value, nueva = $('cc-nueva').value;
+  if (nueva !== $('cc-repetir').value) { $('cc-error').textContent = 'Las dos contraseñas nuevas no coinciden.'; return; }
+  try {
+    await apiCuenta('POST', '/clave', { actual, nueva });
+    for (const id of ['cc-actual', 'cc-nueva', 'cc-repetir']) $(id).value = '';
+    await mostrarCuenta();
+  } catch (e) { $('cc-error').textContent = e.message; }
 });
 
 $('form-cta-edificio').addEventListener('submit', (ev) => {

@@ -9,7 +9,8 @@ using StatPorteria.Server.Seguridad;
 namespace StatPorteria.Server.Cuentas;
 
 /// <summary>Cuenta de un cliente (administradora, constructora o dueño) registrada desde la web.</summary>
-public sealed record Cuenta(Guid Id, string Correo, string Nombre, string? Telefono, string? Empresa, string Estado, DateTime Creada);
+public sealed record Cuenta(Guid Id, string Correo, string Nombre, string? Telefono, string? Empresa, string Estado, DateTime Creada,
+    bool DebeCambiar = false);
 
 /// <summary>Cuenta tal como la ve STAT en su panel, con cuántos edificios tiene.</summary>
 public sealed record CuentaResumen(Guid Id, string Correo, string Nombre, string? Telefono, string? Empresa, string Estado,
@@ -319,13 +320,99 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>STAT da una contraseña temporal: se desbloquea la cuenta, se cierran sus sesiones y al entrar debe cambiarla.</summary>
+    public async Task RestablecerClaveAsync(Operador actor, Guid id, string? temporal, CancellationToken ct = default)
+    {
+        UsuariosService.ValidarContrasena(temporal, Rol.Administrador);
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        string correo;
+        await using (var u = new NpgsqlCommand(
+            "UPDATE cuentas SET pass_hash = $2, debe_cambiar = true, intentos = 0, bloqueado_hasta = NULL WHERE id = $1 RETURNING correo", c, tx))
+        {
+            u.Parameters.AddWithValue(id);
+            u.Parameters.AddWithValue(Contrasenas.Hash(temporal!, Iteraciones));
+            correo = await u.ExecuteScalarAsync(ct) as string ?? throw new ValidationException("La cuenta ya no existe.");
+        }
+        await using (var d = new NpgsqlCommand("DELETE FROM sesiones_cuenta WHERE cuenta_id = $1", c, tx))
+        {
+            d.Parameters.AddWithValue(id);
+            await d.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, actor.Id, null, "Contraseña temporal de cuenta", correo, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Elimina la cuenta y sus sesiones. Sus edificios, licencias y datos NO se borran: quedan en el panel de STAT sin
+    /// dueño (para no dejar porterías sin licencia por un clic).
+    /// </summary>
+    public async Task<int> EliminarAsync(Operador actor, Guid id, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        int edificios;
+        try
+        {
+            await using (var u = new NpgsqlCommand("UPDATE edificios SET cuenta_id = NULL, actualizado = now() WHERE cuenta_id = $1", c, tx))
+            {
+                u.Parameters.AddWithValue(id);
+                edificios = await u.ExecuteNonQueryAsync(ct);
+            }
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            throw new ValidationException("Un edificio de esta cuenta tiene el mismo nombre que otro edificio sin dueño. Cámbiale el nombre primero.");
+        }
+        string correo;
+        await using (var d = new NpgsqlCommand("DELETE FROM cuentas WHERE id = $1 RETURNING correo", c, tx))
+        {
+            d.Parameters.AddWithValue(id);
+            correo = await d.ExecuteScalarAsync(ct) as string ?? throw new ValidationException("La cuenta ya no existe.");
+        }
+        await db.AuditarAsync(c, tx, actor.Id, null, "Cuenta eliminada", edificios > 0 ? $"{correo} · {edificios} edificio(s) quedan sin dueño" : correo, ct);
+        await tx.CommitAsync(ct);
+        return edificios;
+    }
+
+    /// <summary>El cliente cambia su contraseña (obligatorio después de una temporal).</summary>
+    public async Task CambiarClaveAsync(Cuenta cuenta, string? actual, string? nueva, string tokenActual, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        string hash;
+        await using (var q = new NpgsqlCommand("SELECT pass_hash FROM cuentas WHERE id = $1 FOR UPDATE", c, tx))
+        {
+            q.Parameters.AddWithValue(cuenta.Id);
+            hash = (string)(await q.ExecuteScalarAsync(ct))!;
+        }
+        if (!Contrasenas.Verificar(actual ?? "", hash)) throw new ValidationException("La contraseña actual no es correcta.");
+        UsuariosService.ValidarContrasena(nueva, Rol.Administrador);
+        if (nueva == actual) throw new ValidationException("La nueva contraseña debe ser distinta de la actual.");
+        await using (var u = new NpgsqlCommand("UPDATE cuentas SET pass_hash = $2, debe_cambiar = false WHERE id = $1", c, tx))
+        {
+            u.Parameters.AddWithValue(cuenta.Id);
+            u.Parameters.AddWithValue(Contrasenas.Hash(nueva!, Iteraciones));
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        // Se cierran las demás sesiones de la cuenta.
+        await using (var d = new NpgsqlCommand("DELETE FROM sesiones_cuenta WHERE cuenta_id = $1 AND token_hash <> $2", c, tx))
+        {
+            d.Parameters.AddWithValue(cuenta.Id);
+            d.Parameters.AddWithValue(Tokens.Hash(tokenActual));
+            await d.ExecuteNonQueryAsync(ct);
+        }
+        await db.AuditarAsync(c, tx, null, null, "Cuenta cambió su contraseña", cuenta.Correo, ct);
+        await tx.CommitAsync(ct);
+    }
+
     // ---------- Internos ----------
 
-    private const string Columnas = "a.id, a.correo, a.nombre, a.telefono, a.empresa, a.estado, a.creada";
+    private const string Columnas = "a.id, a.correo, a.nombre, a.telefono, a.empresa, a.estado, a.creada, a.debe_cambiar";
 
     private static Cuenta LeerCuenta(NpgsqlDataReader r) =>
         new(r.GetGuid(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3),
-            r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), r.GetDateTime(6));
+            r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5), r.GetDateTime(6), r.GetBoolean(7));
 
     private async Task<Cuenta?> CuentaAsync(Guid id, CancellationToken ct)
     {

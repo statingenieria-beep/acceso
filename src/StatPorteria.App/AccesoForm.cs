@@ -21,7 +21,8 @@ internal sealed class AccesoForm : Form
         _usuarios = usuarios;
         _primerUso = !usuarios.HayUsuarios();
 
-        Text = _primerUso ? "STAT Portería · Crear administrador" : "STAT Portería · Iniciar sesión";
+        Text = _primerUso ? "Portería STAT · Crear administrador" : "Portería STAT · Iniciar sesión";
+        Icon = Ui.IconoApp;
         Font = Ui.Base;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -30,12 +31,19 @@ internal sealed class AccesoForm : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         BackColor = Color.White;
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Ui.Navy };
-        header.Controls.Add(new Label { Text = "STAT Portería", Font = Ui.Title, ForeColor = Color.White, AutoSize = true, Location = new Point(20, 8) });
+        var header = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Ui.Navy };
+        header.Controls.Add(new PictureBox
+        {
+            Image = Ui.Marca("menu-icono.png"), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(58, 58), Location = new Point(18, 14), BackColor = Ui.Navy,
+        });
+        header.Controls.Add(new PictureBox
+        {
+            Image = Ui.Marca("acceso-nombre.png"), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(168, 54), Location = new Point(86, 12), BackColor = Ui.Navy,
+        });
         header.Controls.Add(new Label
         {
             Text = _primerUso ? "Primer uso: crea la cuenta del administrador" : "Control de visitantes y correspondencia",
-            ForeColor = Color.FromArgb(0xC8, 0xD6, 0xE5), AutoSize = true, Location = new Point(22, 38),
+            ForeColor = Color.FromArgb(0xC8, 0xD6, 0xE5), AutoSize = true, Location = new Point(22, 86),
         });
 
         var layout = new FlowLayoutPanel
