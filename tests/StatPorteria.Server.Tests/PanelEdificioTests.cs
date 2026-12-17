@@ -33,17 +33,17 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
     }
 
     /// <summary>Edificio con licencia, PC activado con un admin, un vigilante, una visita y un paquete, ya sincronizado.</summary>
-    private async Task<(HttpClient Op, Guid Licencia)> PreparadoAsync()
+    private async Task<(HttpClient Op, Guid Licencia)> PreparadoAsync(string carpeta = "a", string? edificio = null, string clave = Clave)
     {
         var op = await f.OperadorAsync();
-        var e = await (await op.PostAsJsonAsync("/api/edificios", new { nombre = "Panel " + Guid.NewGuid().ToString("N")[..8] }))
+        var e = await (await op.PostAsJsonAsync("/api/edificios", new { nombre = edificio ?? "Panel " + Guid.NewGuid().ToString("N")[..8] }))
             .Content.ReadFromJsonAsync<EdificioDto>();
         var lic = await (await op.PostAsJsonAsync($"/api/edificios/{e!.Id}/licencias",
             new { puestos = 1, vence = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd") })).Content.ReadFromJsonAsync<CreadaDto>();
 
-        var db = new BaseDeDatos(Path.Combine(_dir, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var db = new BaseDeDatos(Path.Combine(_dir, carpeta, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         var usuarios = new UsuariosService(db) { Iteraciones = 10_000 };
-        var admin = usuarios.CrearPrimerAdministrador(_admin, "Ana Administradora", Clave);
+        var admin = usuarios.CrearPrimerAdministrador(_admin, "Ana Administradora", clave);
         usuarios.Crear(admin, _vigilante, "Victor Vigilante", Rol.Vigilante, "temporal1");
         var dir = new DirectorioService(db, admin);
         var apto = dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre 1 - 101" });
@@ -76,6 +76,31 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         var r = await f.Cliente().PostAsJsonAsync("/api/edificio/sesion", new { usuario, clave });
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()!;
+    }
+
+    [Fact]
+    public async Task Administrador_de_varios_edificios_elige_cual_ver()
+    {
+        var sufijo = Guid.NewGuid().ToString("N")[..6];
+        await PreparadoAsync("a", "Alfa " + sufijo);
+        await PreparadoAsync("b", "Beta " + sufijo);
+        await PreparadoAsync("c", "Gamma " + sufijo, "Otra-Clave-9"); // misma persona, otra contraseña: no entra con esta
+
+        var c = await EntrarAsync(_admin);
+        var accesos = (await c.GetFromJsonAsync<JsonElement>("/api/edificio/accesos")).EnumerateArray().ToList();
+        Assert.Equal(["Alfa " + sufijo, "Beta " + sufijo], accesos.Select(a => a.GetProperty("edificio").GetString()));
+        Assert.Single(accesos, a => a.GetProperty("actual").GetBoolean());
+
+        var otro = accesos.First(a => !a.GetProperty("actual").GetBoolean());
+        (await c.PostAsJsonAsync("/api/edificio/elegir", new { puestoId = otro.GetProperty("puestoId").GetGuid() })).EnsureSuccessStatusCode();
+        var yo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
+        Assert.Equal(otro.GetProperty("edificio").GetString(), yo.GetProperty("edificio").GetString());
+        Assert.Equal("activa", yo.GetProperty("licencia").GetProperty("estado").GetString());
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/resumen")).GetProperty("dentro").GetInt32());
+
+        // No puede saltar a una portería que no validó al entrar.
+        var ajeno = await c.PostAsJsonAsync("/api/edificio/elegir", new { puestoId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.BadRequest, ajeno.StatusCode);
     }
 
     [Fact]
