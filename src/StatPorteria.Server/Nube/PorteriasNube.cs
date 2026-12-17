@@ -273,6 +273,15 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         }
     }
 
+    /// <summary>Base central cuyo puesto es este (la sesión web de un edificio con datos compartidos).</summary>
+    public async Task<Guid?> PorteriaDePuestoAsync(Guid puestoId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand("SELECT id FROM porterias_nube WHERE puesto_id = $1", c);
+        q.Parameters.AddWithValue(puestoId);
+        return await q.ExecuteScalarAsync(ct) as Guid?;
+    }
+
     public async Task<Guid?> PorteriaDeLicenciaAsync(Guid licenciaId, CancellationToken ct = default)
     {
         await using var c = await db.AbrirAsync(ct);

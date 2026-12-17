@@ -60,6 +60,7 @@ internal sealed class DirectorioPage : UserControl
         acciones.Controls.Add(Ui.Button("Nuevo", (_, _) => Nuevo(), primary: true));
         acciones.Controls.Add(Ui.Button("Editar", (_, _) => Editar()));
         acciones.Controls.Add(Ui.Button("Desactivar", (_, _) => Desactivar()));
+        acciones.Controls.Add(Ui.Button("Eliminar", (_, _) => Eliminar()));
         acciones.Controls.Add(new Label { Width = 24 });
         acciones.Controls.Add(Ui.Button("Importar Excel", (_, _) => Importar()));
         acciones.Controls.Add(Ui.Button("Guardar plantilla", (_, _) => GuardarPlantilla()));
@@ -181,6 +182,28 @@ internal sealed class DirectorioPage : UserControl
     private void AvisoDesactivado() =>
         MessageBox.Show(this, "Este registro está desactivado. Su historial se conserva, pero no se puede editar.",
             "Registro desactivado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+    /// <summary>Borra el contacto o destino; si ya tiene visitas o correspondencia, se desactiva y su historial se conserva.</summary>
+    private void Eliminar()
+    {
+        const string Nota = "\n\nSi ya tiene visitas o correspondencia registradas, se oculta y su historial se conserva para los reportes.";
+        bool borrado = false;
+        if (EnContactos)
+        {
+            if (_gridContactos.CurrentRow?.DataBoundItem is not FilaContacto fila) return;
+            if (!Ui.Confirm(this, $"¿Eliminar a {fila.Nombre}?" + Nota, "Confirmar eliminación")) return;
+            if (!Ui.Try(this, () => borrado = _service.EliminarContacto(fila.Id))) return;
+        }
+        else
+        {
+            if (_gridDestinos.CurrentRow?.DataBoundItem is not FilaDestino fila) return;
+            if (!Ui.Confirm(this, $"¿Eliminar {fila.Tipo} {fila.Nombre} con sus contactos?" + Nota, "Confirmar eliminación")) return;
+            if (!Ui.Try(this, () => borrado = _service.EliminarDestino(fila.Id))) return;
+        }
+        if (!borrado)
+            MessageBox.Show(this, "Tenía registros, así que se ocultó y su historial se conserva.", "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Recargar();
+    }
 
     private void Desactivar()
     {

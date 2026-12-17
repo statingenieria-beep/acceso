@@ -263,7 +263,8 @@ function pintarDirectorio() {
     cab.append(el('strong', p.destino),
       boton('+ Contacto', () => abrirContacto(p)),
       boton('Editar', () => abrirDestino(p)),
-      boton('Desactivar', () => desactivar('destinos', p.id, `¿Desactivar ${p.destino}? Portería ya no podrá elegirlo como destino.`)));
+      boton('Eliminar', () => eliminar('destinos', p.id,
+        `¿Eliminar ${p.destino} con sus contactos? Si ya tiene visitas o correspondencia, se oculta y su historial se conserva para los reportes.`)));
     li.append(cab);
     const sub = el('ul', null, 'contactos');
     for (const c of p.contactos) {
@@ -271,7 +272,8 @@ function pintarDirectorio() {
       const avisos = [c.whatsapp && 'WhatsApp', c.avisoCorreo && 'correo'].filter(Boolean).join(' y ');
       fila.append(celda(c.nombre, `${c.tipo} · ${c.telefono}` + (c.correo ? ` · ${c.correo}` : '') + (avisos ? ` · avisos por ${avisos}` : '')),
         boton('Editar', () => abrirContacto(p, c)),
-        boton('Desactivar', () => desactivar('contactos', c.id, `¿Desactivar a ${c.nombre}?`)));
+        boton('Eliminar', () => eliminar('contactos', c.id,
+          `¿Eliminar a ${c.nombre}? Si ya tiene visitas o correspondencia, se oculta y su historial se conserva para los reportes.`)));
       sub.append(fila);
     }
     if (p.contactos.length === 0) { const v = el('li'); v.append(el('span', 'Sin contactos.', 'gris')); sub.append(v); }
@@ -304,9 +306,10 @@ async function enviarCambio(ruta, cuerpo) {
   pintarCambios();
 }
 
-async function desactivar(tipo, id, pregunta) {
+async function eliminar(tipo, id, pregunta) {
   if (!window.confirm(pregunta)) return;
-  await enviarCambio(`/${tipo}/${id}/desactivar`);
+  await enviarCambio(`/${tipo}/${id}/eliminar`);
+  await cargarDirectorio();
 }
 
 // ---------- Formularios del directorio ----------
@@ -376,9 +379,77 @@ $('form-contacto').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-co
 
 $('d-nuevo').addEventListener('click', () => abrirDestino());
 
+// ---------- Usuarios ----------
+
+let usuarios = [];
+let editandoUsuario = null;
+let usuarioClave = null;
+
+async function cargarUsuarios() {
+  usuarios = await api('GET', '/usuarios');
+  const ul = $('u-lista');
+  ul.replaceChildren();
+  for (const u of usuarios) {
+    const li = el('li', null, u.activo ? '' : 'inactivo');
+    const estado = el('div');
+    estado.append(el('span', u.activo ? 'Activo' : 'Desactivado', 'etiqueta ' + (u.activo ? 'verde' : '')));
+    const acciones = el('div', null, 'acciones');
+    acciones.append(boton('Editar', () => abrirUsuario(u)), boton('Contraseña', () => abrirClave(u)));
+    if (!u.yo) {
+      acciones.append(u.activo
+        ? boton('Desactivar', async () => {
+          if (!window.confirm(`¿Desactivar a ${u.nombre}? Ya no podrá entrar al programa ni a la app.`)) return;
+          await api('POST', `/usuarios/${u.id}/desactivar`);
+          await cargarUsuarios();
+        })
+        : boton('Reactivar', async () => { await api('POST', `/usuarios/${u.id}/reactivar`); await cargarUsuarios(); }));
+    }
+    li.append(celda(u.nombre + (u.yo ? ' (tú)' : ''), u.usuario), celda(u.rol === 'Administrador' ? 'Administrador' : 'Vigilante', ''), estado, acciones);
+    ul.append(li);
+  }
+  vacio(ul, 'Todavía no hay usuarios.');
+}
+
+function abrirUsuario(u) {
+  editandoUsuario = u || null;
+  $('fu-titulo').textContent = u ? `Editar a ${u.nombre}` : 'Crear usuario';
+  $('fu-usuario').value = u ? u.usuario : '';
+  $('fu-usuario').disabled = !!u;
+  $('fu-nombre').value = u ? u.nombre : '';
+  $('fu-rol').value = u ? u.rol : 'Vigilante';
+  $('fu-bloque-clave').hidden = !!u;
+  $('fu-clave').required = !u;
+  $('fu-clave').value = '';
+  $('fu-error').textContent = '';
+  $('dlg-usuario').showModal();
+  (u ? $('fu-nombre') : $('fu-usuario')).focus();
+}
+
+function abrirClave(u) {
+  usuarioClave = u;
+  $('fk-quien').textContent = `${u.nombre} (${u.usuario})`;
+  $('fk-clave').value = '';
+  $('fk-error').textContent = '';
+  $('dlg-clave').showModal();
+  $('fk-clave').focus();
+}
+
+$('form-usuario').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-usuario', 'fu-error', async () => {
+  const datos = { usuario: $('fu-usuario').value, nombre: $('fu-nombre').value, rol: $('fu-rol').value };
+  if (editandoUsuario) await api('PUT', `/usuarios/${editandoUsuario.id}`, datos);
+  else await api('POST', '/usuarios', { ...datos, clave: $('fu-clave').value });
+  await cargarUsuarios();
+}));
+
+$('form-clave').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-clave', 'fk-error', async () => {
+  await api('POST', `/usuarios/${usuarioClave.id}/clave`, { clave: $('fk-clave').value });
+}));
+
+$('u-nuevo').addEventListener('click', () => abrirUsuario());
+
 // ---------- Pestañas y filtros ----------
 
-const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, reportes: async () => {} };
+const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, usuarios: cargarUsuarios, reportes: async () => {} };
 
 for (const b of document.querySelectorAll('.pestanas button')) {
   b.addEventListener('click', () => intentar(async () => {

@@ -46,6 +46,8 @@ builder.Services.AddSingleton<CuentasService>();
 builder.Services.AddSingleton(new Cofre(claveMaestra));
 builder.Services.AddSingleton<PorteriasNube>();
 builder.Services.AddSingleton<CompartirService>();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<CloudflareAccess>();
 builder.Services.AddHostedService<SincronizacionNube>();
 // Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);
@@ -89,14 +91,17 @@ app.Use(async (ctx, next) =>
 });
 
 // Desde internet (túnel de Cloudflare) solo se abre lo de los edificios y los PC de portería.
-// El panel de STAT (edificios, licencias, operadores) queda solo para la red local, salvo STAT_PANEL_INTERNET=1.
+// El panel de STAT (edificios, licencias, operadores) se abre desde internet solo con un token válido de Cloudflare
+// Access (código al correo), configurado desde la red local; o con STAT_PANEL_INTERNET=1.
 var panelStatEnInternet = config["STAT_PANEL_INTERNET"] == "1";
 app.Use(async (ctx, next) =>
 {
     if (AccesoInternet.DesdeInternet(ctx.Request))
     {
         ctx.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
-        if (!panelStatEnInternet && !AccesoInternet.Permitido(ctx.Request.Path))
+        if (!panelStatEnInternet && !AccesoInternet.Permitido(ctx.Request.Path)
+            && await ctx.RequestServices.GetRequiredService<CloudflareAccess>()
+                .ValidarAsync(ctx.Request.Headers[CloudflareAccess.Cabecera].ToString(), ctx.RequestAborted) is null)
         {
             if (ctx.Request.Path == "/" || ctx.Request.Path == "/index.html") { ctx.Response.Redirect("/edificio/"); return; }
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;

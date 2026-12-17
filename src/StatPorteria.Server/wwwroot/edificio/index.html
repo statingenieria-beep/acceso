@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Mi edificio</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/estilos.css?v=2.0.0">
-<link rel="stylesheet" href="edificio.css?v=2.0.0">
-<script src="edificio.js?v=2.0.0" defer></script>
-<script src="cuenta.js?v=2.0.0" defer></script>
+<link rel="stylesheet" href="/estilos.css?v=2.1.0">
+<link rel="stylesheet" href="edificio.css?v=2.1.0">
+<script src="edificio.js?v=2.1.0" defer></script>
+<script src="cuenta.js?v=2.1.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -119,6 +119,7 @@
       <button data-p="visitas" class="activa">Visitantes</button>
       <button data-p="correspondencia">Correspondencia</button>
       <button data-p="directorio">Directorio</button>
+      <button data-p="usuarios">Usuarios</button>
       <button data-p="reportes">Reporte y programa</button>
     </nav>
     <p class="error" id="error-general" role="alert"></p>
@@ -156,6 +157,15 @@
       <ul id="d-lista" class="dir"></ul>
     </div>
 
+    <div id="p-usuarios" class="tarjeta" hidden>
+      <div class="filtros">
+        <span class="gris">Usuarios que entran al programa de portería, a la app del celular y a esta página (los administradores).</span>
+        <button id="u-nuevo" type="button" class="sinmargen">+ Crear usuario</button>
+      </div>
+      <p class="gris peq">El vigilante registra visitas y correspondencia; no edita el directorio ni descarga reportes. Al crear un usuario o restablecer su contraseña, la persona la cambia la primera vez que entra. Un usuario desactivado ya no puede entrar, pero su historial se conserva.</p>
+      <ul id="u-lista" class="filas"></ul>
+    </div>
+
     <div id="p-reportes" class="tarjeta" hidden>
       <h2>Reporte mensual en Excel</h2>
       <p class="gris">Visitantes y correspondencia del mes, igual al que descarga el programa. Las cédulas van enmascaradas.</p>
@@ -174,6 +184,37 @@
     </div>
   </section>
 </main>
+
+<dialog id="dlg-usuario">
+  <form id="form-usuario" method="dialog">
+    <h2 id="fu-titulo">Usuario</h2>
+    <label for="fu-usuario">Usuario (para entrar)</label>
+    <input id="fu-usuario" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Ej.: jperez">
+    <label for="fu-nombre">Nombre completo</label>
+    <input id="fu-nombre" required maxlength="100" autocomplete="off">
+    <label for="fu-rol">Rol</label>
+    <select id="fu-rol"><option value="Vigilante">Vigilante</option><option value="Administrador">Administrador</option></select>
+    <div id="fu-bloque-clave">
+      <label for="fu-clave">Contraseña temporal</label>
+      <input id="fu-clave" type="password" required minlength="6" maxlength="100" autocomplete="new-password">
+      <p class="gris peq">Mínimo 6 caracteres para vigilantes y 8 para administradores. Entrégasela a la persona; la cambiará al entrar.</p>
+    </div>
+    <p class="error" id="fu-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-clave">
+  <form id="form-clave" method="dialog">
+    <h2>Restablecer contraseña</h2>
+    <p class="gris" id="fk-quien"></p>
+    <label for="fk-clave">Contraseña temporal</label>
+    <input id="fk-clave" type="password" required minlength="6" maxlength="100" autocomplete="new-password">
+    <p class="gris peq">La persona la cambiará la próxima vez que entre. Si estaba bloqueada por intentos fallidos, queda desbloqueada.</p>
+    <p class="error" id="fk-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</dialog>
 
 <dialog id="dlg-destino">
   <form id="form-destino" method="dialog">

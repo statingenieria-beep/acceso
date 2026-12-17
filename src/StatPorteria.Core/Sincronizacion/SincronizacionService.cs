@@ -103,7 +103,11 @@ public sealed class SincronizacionService(BaseDeDatos db)
         try
         {
             pem = await servidor.ClavePublicaAsync(ct);
-            respuesta = await servidor.ActivarAsync(codigo.Trim(), nombre, ct);
+            respuesta = await servidor.ActivarAsync(codigo.Trim(), nombre, EdificioDeLosDatos()?.Id, ct);
+        }
+        catch (RechazoServidorException e) when (e.Message == MensajeOtroEdificio)
+        {
+            throw new OtroEdificioException(OtroEdificio(EdificioDeLosDatos()?.Nombre ?? ""));
         }
         catch (RechazoServidorException e) { throw new ValidationException(e.Message); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
@@ -113,6 +117,9 @@ public sealed class SincronizacionService(BaseDeDatos db)
 
         var datos = VerificadorLicencia.Leer(pem, respuesta.Licencia)
             ?? throw new ValidationException("La licencia recibida no tiene una firma válida.");
+        // Un servidor anterior no revisa el edificio: se revisa aquí también.
+        if (EdificioDeLosDatos() is { } anterior && anterior.Id != datos.EdificioId)
+            throw new OtroEdificioException(OtroEdificio(anterior.Nombre));
 
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
@@ -127,6 +134,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
         Sql.Exec(c, tx, "DELETE FROM sync_changes");
         foreach (var tabla in Consultas.Keys)
             Sql.Exec(c, tx, $"INSERT INTO sync_changes(tbl, row_id) SELECT '{tabla}', id FROM {tabla} ORDER BY id");
+        MarcarEdificio(c, tx, datos);
         Auditar(c, tx, actor, "PC activado en el servidor", $"{datos.Edificio} · {datos.Puesto}");
         tx.Commit();
         return datos;
@@ -292,7 +300,59 @@ public sealed class SincronizacionService(BaseDeDatos db)
         using var tx = c.BeginTransaction();
         Guardar(c, tx, "licencia_datos", licencia.Datos);
         Guardar(c, tx, "licencia_firma", licencia.Firma);
+        MarcarEdificio(c, tx, datos);
         tx.Commit();
+    }
+
+    // ---------- Edificio al que pertenecen los datos de este PC ----------
+
+    /// <summary>Lo que responde el servidor cuando el código es de otro edificio que el de los datos del PC.</summary>
+    public const string MensajeOtroEdificio =
+        "Este código es de otro edificio y este PC tiene los datos de su edificio anterior. Para no mezclarlos, primero borra los datos de este PC (en Servidor y nube) y luego actívalo.";
+
+    public static string OtroEdificio(string edificio) =>
+        $"Este PC tiene los datos del edificio «{edificio}» y el código es de otro edificio. Para no mezclarlos, primero usa " +
+        "«Borrar los datos de este PC» (se guarda una copia de seguridad) y luego actívalo.";
+
+    /// <summary>
+    /// Edificio al que pertenecen los datos de este PC (se guarda al activar y no se borra al desvincular). Así un PC
+    /// nunca sube el directorio, los usuarios ni los registros de un edificio a otro.
+    /// </summary>
+    public (Guid Id, string Nombre)? EdificioDeLosDatos()
+    {
+        using var c = db.Abrir();
+        var id = Sql.Scalar(c, null, "SELECT value FROM license_state WHERE key = 'edificio_datos'") as string;
+        var nombre = Sql.Scalar(c, null, "SELECT value FROM license_state WHERE key = 'edificio_datos_nombre'") as string;
+        return Guid.TryParse(id, out var g) ? (g, nombre ?? "") : null;
+    }
+
+    private static void MarcarEdificio(SqliteConnection c, SqliteTransaction tx, DatosLicencia datos)
+    {
+        Sql.Exec(c, tx, "INSERT OR REPLACE INTO license_state(key, value) VALUES ('edificio_datos', $v)", ("$v", datos.EdificioId.ToString()));
+        Sql.Exec(c, tx, "INSERT OR REPLACE INTO license_state(key, value) VALUES ('edificio_datos_nombre', $v)", ("$v", datos.Edificio));
+    }
+
+    /// <summary>
+    /// Borra todos los datos del edificio en este PC (directorio, usuarios, visitas, correspondencia y fotos) para
+    /// usarlo en otro edificio. Solo con el PC desvinculado; el programa vuelve a pedir el primer administrador.
+    /// Antes se debe guardar una copia (<see cref="Respaldo.Respaldos.CopiaAntesDeBorrar"/>).
+    /// </summary>
+    public void BorrarDatosLocales(Usuario actor)
+    {
+        actor.ExigirAdministrador();
+        if (Activado) throw new ValidationException("Primero desvincula este PC del servidor.");
+        using (var c = db.Abrir())
+        using (var tx = c.BeginTransaction())
+        {
+            foreach (var t in new[] { "parcel_notices", "parcels", "visits", "visitors", "contacts", "places", "audit_log", "users",
+                         "rep_log", "sync_changes", "sync_applied", "sync_settings" })
+                Sql.Exec(c, tx, $"DELETE FROM {t}");
+            Sql.Exec(c, tx, "DELETE FROM license_state WHERE key IN ('edificio_datos', 'edificio_datos_nombre')");
+            tx.Commit();
+        }
+        var fotos = Path.Combine(Path.GetDirectoryName(db.Path)!, "Fotos");
+        try { if (Directory.Exists(fotos)) Directory.Delete(fotos, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // ---------- Cambios que llegan del panel web ----------
@@ -300,7 +360,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
     /// <summary>Tipos de comando que este PC sabe aplicar.</summary>
     public static readonly IReadOnlySet<string> TiposComando = new HashSet<string>
     {
-        "destino.guardar", "destino.desactivar", "contacto.guardar", "contacto.desactivar",
+        "destino.guardar", "destino.desactivar", "contacto.guardar", "contacto.desactivar", "destino.eliminar", "contacto.eliminar",
     };
 
     /// <summary>
@@ -366,6 +426,12 @@ public sealed class SincronizacionService(BaseDeDatos db)
                 break;
             case "contacto.desactivar":
                 dir.DesactivarContacto(Id(d) ?? throw new ValidationException("Falta el contacto."));
+                break;
+            case "destino.eliminar":
+                dir.EliminarDestino(Id(d) ?? throw new ValidationException("Falta el destino."));
+                break;
+            case "contacto.eliminar":
+                dir.EliminarContacto(Id(d) ?? throw new ValidationException("Falta el contacto."));
                 break;
             default:
                 throw new ValidationException("Esta versión del programa no reconoce el cambio. Actualiza el programa de portería.");
@@ -464,6 +530,10 @@ public sealed class SincronizacionService(BaseDeDatos db)
             ("$k", clave), ("$v", valor));
 
     private static void Auditar(SqliteConnection c, SqliteTransaction tx, Usuario actor, string accion, string? detalle) =>
-        Sql.Exec(c, tx, "INSERT INTO audit_log(user_id, action, detail, at) VALUES ($u, $a, $d, $t)",
+        // Si el usuario ya no existe (se borraron los datos para cambiar de edificio) queda sin usuario.
+        Sql.Exec(c, tx, "INSERT INTO audit_log(user_id, action, detail, at) VALUES ((SELECT id FROM users WHERE id = $u), $a, $d, $t)",
             ("$u", actor.Id), ("$a", accion), ("$d", detalle), ("$t", BaseDeDatos.Ahora()));
 }
+
+/// <summary>El código es de otro edificio y este PC tiene datos del anterior: hay que empezar de cero para no mezclarlos.</summary>
+public sealed class OtroEdificioException(string message) : ValidationException(message);

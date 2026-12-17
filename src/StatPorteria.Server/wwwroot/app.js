@@ -274,7 +274,33 @@ async function cargarActividad() {
   }
 }
 
+async function cargarInternet() {
+  const cfg = await api('GET', '/api/acceso-internet');
+  $('ai-equipo').value = cfg.equipo || '';
+  $('ai-aud').value = cfg.aud || '';
+  $('ai-estado').textContent = cfg.equipo
+    ? `Activo: el panel abre desde internet solo después del código de Cloudflare Access (equipo ${cfg.equipo}).`
+    : 'Desactivado: el panel solo abre en la red local.';
+  // Solo se cambia desde la red local, para que nadie lo apague o lo cambie desde afuera.
+  for (const id of ['ai-equipo', 'ai-aud', 'ai-quitar']) $(id).disabled = cfg.desdeInternet;
+  $('form-internet').querySelector('button[type=submit]').disabled = cfg.desdeInternet;
+  if (cfg.desdeInternet) $('ai-error').textContent = 'Estás entrando desde internet: esta configuración solo se cambia desde la red local.';
+}
+
+async function guardarInternet(equipo, aud) {
+  $('ai-error').textContent = '';
+  try {
+    await api('PUT', '/api/acceso-internet', { equipo, aud });
+    await cargarInternet();
+  } catch (e) { $('ai-error').textContent = e.message; }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  $('form-internet').addEventListener('submit', (ev) => { ev.preventDefault(); guardarInternet($('ai-equipo').value, $('ai-aud').value); });
+  $('ai-quitar').addEventListener('click', () => {
+    if (window.confirm('¿Desactivar el acceso desde internet? El panel quedará solo para la red local.')) guardarInternet('', '');
+  });
+
   const vence = new Date(); vence.setFullYear(vence.getFullYear() + 1);
   $('li-vence').value = vence.toISOString().slice(0, 10);
 
@@ -316,6 +342,8 @@ document.addEventListener('DOMContentLoaded', () => {
       $('p-edificios').hidden = b.dataset.pestana !== 'edificios';
       $('p-actividad').hidden = b.dataset.pestana !== 'actividad';
       $('p-cuentas').hidden = b.dataset.pestana !== 'cuentas';
+      $('p-internet').hidden = b.dataset.pestana !== 'internet';
+      if (b.dataset.pestana === 'internet') await cargarInternet();
       if (b.dataset.pestana === 'cuentas') await cargarCuentas();
       if (b.dataset.pestana === 'actividad') await cargarActividad();
       if (b.dataset.pestana === 'vencimientos') await cargarVencimientos();

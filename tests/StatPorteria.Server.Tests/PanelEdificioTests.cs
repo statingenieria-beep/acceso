@@ -224,6 +224,37 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
     }
 
     [Fact]
+    public async Task El_administrador_maneja_los_usuarios_desde_la_web()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        var lista = await c.GetFromJsonAsync<JsonElement>("/api/edificio/usuarios");
+        Assert.Contains(lista.EnumerateArray(), u => u.GetProperty("yo").GetBoolean() && u.GetProperty("rol").GetString() == "Administrador");
+
+        var nuevo = "web" + Guid.NewGuid().ToString("N")[..6];
+        var r = await c.PostAsJsonAsync("/api/edificio/usuarios", new { usuario = nuevo, nombre = "Vigilante Web", rol = "Vigilante", clave = "temporal9" });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var id = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/edificio/usuarios",
+            new { usuario = nuevo + "x", nombre = "Otro", rol = "Jefe", clave = "temporal9" })).StatusCode);
+        // Sin la cabecera de la página no se acepta (CSRF).
+        var sinCabecera = await EntrarAsync(_admin);
+        sinCabecera.DefaultRequestHeaders.Remove("X-Stat");
+        Assert.Equal(HttpStatusCode.Forbidden, (await sinCabecera.PostAsync($"/api/edificio/usuarios/{id}/desactivar", null)).StatusCode);
+
+        // El PC lo recibe: el vigilante entra con la contraseña temporal y debe cambiarla.
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var usuarios = new UsuariosService(_db);
+        var vigilante = usuarios.IniciarSesion(nuevo, "temporal9");
+        Assert.True(usuarios.DebeCambiarContrasena(vigilante));
+
+        // Desactivado en la web, ya no entra en el PC.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync($"/api/edificio/usuarios/{id}/desactivar", null)).StatusCode);
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => usuarios.IniciarSesion(nuevo, "temporal9"));
+    }
+
+    [Fact]
     public async Task El_dueno_de_la_cuenta_abre_su_edificio_sin_otra_clave()
     {
         async Task<(HttpClient Cliente, string Correo)> CuentaAprobadaAsync()

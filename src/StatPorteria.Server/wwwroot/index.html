@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Servidor</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="estilos.css?v=2.0.0">
-<script src="app.js?v=2.0.0" defer></script>
+<link rel="stylesheet" href="estilos.css?v=2.1.0">
+<script src="app.js?v=2.1.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -52,6 +52,7 @@
       <button data-pestana="cuentas">Cuentas <span id="n-pendientes" class="globo" hidden></span></button>
       <button data-pestana="edificios">Edificios y licencias</button>
       <button data-pestana="actividad">Actividad</button>
+      <button data-pestana="internet">Acceso desde internet</button>
     </nav>
 
     <div id="p-vencimientos" class="tarjeta">
@@ -128,6 +129,20 @@
         <thead><tr><th>Fecha</th><th>Operador</th><th>Edificio</th><th>Acción</th><th>Detalle</th></tr></thead>
         <tbody id="tabla-actividad"></tbody>
       </table>
+    </div>
+    <div id="p-internet" class="tarjeta" hidden>
+      <h2>Panel de STAT desde internet</h2>
+      <p class="gris">Protegido con Cloudflare Access: antes de ver esta página, Cloudflare pide el correo autorizado y envía un código. Después se entra con el usuario y la contraseña del panel, como siempre. Sin esto, el panel solo abre en la red local.</p>
+      <p id="ai-estado"></p>
+      <form id="form-internet">
+        <label for="ai-equipo">Nombre del equipo de Cloudflare Zero Trust</label>
+        <input id="ai-equipo" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Lo que va antes de .cloudflareaccess.com">
+        <label for="ai-aud">AUD de la aplicación (Application Audience Tag)</label>
+        <input id="ai-aud" maxlength="128" autocomplete="off" spellcheck="false">
+        <p class="error" id="ai-error" role="alert"></p>
+        <button type="submit">Guardar</button>
+        <button type="button" id="ai-quitar" class="sec">Desactivar acceso desde internet</button>
+      </form>
     </div>
   </section>
   <p class="error" id="error-general" role="alert"></p>

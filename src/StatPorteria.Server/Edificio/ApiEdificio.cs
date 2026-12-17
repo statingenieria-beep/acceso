@@ -13,7 +13,7 @@ public static class ApiEdificio
 {
     private const string Clave = "stat.admin-edificio";
 
-    private static AdminEdificio Actual(HttpContext ctx) => (AdminEdificio)ctx.Items[Clave]!;
+    internal static AdminEdificio Actual(HttpContext ctx) => (AdminEdificio)ctx.Items[Clave]!;
 
     public static void PonerCookie(HttpContext ctx, string token) =>
         ctx.Response.Cookies.Append(AdminsEdificio.Cookie, token, new CookieOptions
@@ -156,8 +156,14 @@ public static class ApiEdificio
             await Aplicar(nube, ctx, await cw.DesactivarDestinoAsync(Actual(ctx), id, ct)));
         g.MapPost("/contactos", async (SolicitudContacto s, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
             await Aplicar(nube, ctx, await cw.GuardarContactoAsync(Actual(ctx), s, ct)));
+        g.MapPost("/destinos/{id:long}/eliminar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
+            await Aplicar(nube, ctx, await cw.EliminarDestinoAsync(Actual(ctx), id, ct)));
+        g.MapPost("/contactos/{id:long}/eliminar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
+            await Aplicar(nube, ctx, await cw.EliminarContactoAsync(Actual(ctx), id, ct)));
         g.MapPost("/contactos/{id:long}/desactivar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
             await Aplicar(nube, ctx, await cw.DesactivarContactoAsync(Actual(ctx), id, ct)));
+        UsuariosWeb.Mapear(g);
+
         g.MapGet("/cambios", async (CambiosWeb cw, HttpContext ctx, CancellationToken ct) => Results.Ok(await cw.RecientesAsync(Actual(ctx), ct)));
 
         g.MapGet("/reporte", async (int anio, int mes, bool? pruebas, HttpContext ctx, PorteriaVirtual pv, BaseServidor bs, CancellationToken ct) =>

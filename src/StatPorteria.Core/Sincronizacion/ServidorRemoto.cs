@@ -40,6 +40,13 @@ public interface IServidorRemoto
 
     Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default);
 
+    /// <summary>
+    /// Activa indicando el edificio al que pertenecen los datos que ya tiene este PC: el servidor rechaza un código de
+    /// otro edificio sin gastar un puesto, para que los datos de dos edificios nunca se mezclen.
+    /// </summary>
+    Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, Guid? edificioDatos, CancellationToken ct = default) =>
+        ActivarAsync(codigo, nombrePuesto, ct);
+
     /// <summary>Envía un lote de cambios y los resultados de comandos aplicados; devuelve la licencia renovada y comandos nuevos.</summary>
     Task<RespuestaSubida> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, IReadOnlyList<ResultadoComando> aplicados,
         CancellationToken ct = default);
@@ -75,9 +82,12 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
         return pem;
     }
 
-    public async Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default)
+    public Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, CancellationToken ct = default) =>
+        ActivarAsync(codigo, nombrePuesto, null, ct);
+
+    public async Task<RespuestaActivacion> ActivarAsync(string codigo, string nombrePuesto, Guid? edificioDatos, CancellationToken ct = default)
     {
-        using var r = await http.PostAsJsonAsync("api/puestos/activar", new { codigo, nombre = nombrePuesto }, Json, ct);
+        using var r = await http.PostAsJsonAsync("api/puestos/activar", new { codigo, nombre = nombrePuesto, edificio = edificioDatos }, Json, ct);
         await Revisar(r, ct);
         return await r.Content.ReadFromJsonAsync<RespuestaActivacion>(Json, ct)
             ?? throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
