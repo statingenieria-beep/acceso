@@ -309,24 +309,25 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
     });
 
     /// <summary>
-    /// Si el puesto es una portería en la nube, la sincroniza ya (para que un cambio hecho en el panel web llegue a los
-    /// celulares sin esperar el minuto). Con un PC de portería no hace nada: el PC lo recibe en su próxima sincronización.
+    /// Si el puesto es la base central del edificio, la sincroniza ya: un cambio hecho en el panel web queda aplicado
+    /// de una vez para los celulares y los PCs. Con un PC de la sincronización anterior no hace nada: el PC lo recibe
+    /// en su próxima sincronización.
     /// </summary>
-    public void SincronizarPuestoLuego(Guid puestoId) => _ = Task.Run(async () =>
+    public async Task SincronizarPuestoAsync(Guid puestoId, CancellationToken ct = default)
     {
         try
         {
             Guid? id;
-            await using (var c = await db.AbrirAsync())
+            await using (var c = await db.AbrirAsync(ct))
             await using (var q = new NpgsqlCommand("SELECT id FROM porterias_nube WHERE puesto_id = $1", c))
             {
                 q.Parameters.AddWithValue(puestoId);
-                id = await q.ExecuteScalarAsync() as Guid?;
+                id = await q.ExecuteScalarAsync(ct) as Guid?;
             }
-            if (id is { } porteria) await SincronizarAsync(porteria);
+            if (id is { } porteria) await SincronizarAsync(porteria, ct);
         }
-        catch (Exception e) { log.LogWarning(e, "No se pudo sincronizar el puesto {Id}", puestoId); }
-    });
+        catch (Exception e) when (e is not OperationCanceledException) { log.LogWarning(e, "No se pudo sincronizar el puesto {Id}", puestoId); }
+    }
 
     public async Task<IReadOnlyList<Guid>> TodasAsync(CancellationToken ct = default)
     {

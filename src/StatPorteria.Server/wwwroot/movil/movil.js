@@ -228,7 +228,7 @@ async function cargarVisitantes() {
   for (const v of lista) {
     const li = el('li');
     li.append(el('strong', v.visitante), el('span', `${v.destino}${v.visitado ? ' · ' + v.visitado : ''}`, 'det'),
-      el('span', `Entró ${hora(v.ingreso)}${v.placa ? ' · placa ' + v.placa : ''}${v.cedula ? ' · CC ' + v.cedula : ''}`, 'det'));
+      el('span', `Entró ${hora(v.ingreso)}${v.porteriaEntrada ? ' por ' + v.porteriaEntrada : ''}${v.placa ? ' · placa ' + v.placa : ''}${v.cedula ? ' · CC ' + v.cedula : ''}`, 'det'));
     if (v.dentro) {
       const acciones = el('div', null, 'acciones');
       const b = el('button', 'Registrar salida', 'sec');
@@ -240,7 +240,7 @@ async function cargarVisitantes() {
       acciones.append(b);
       li.append(acciones);
     } else {
-      li.append(el('span', `Salió ${hora(v.salida)}`, 'etiqueta'));
+      li.append(el('span', `Salió ${hora(v.salida)}${v.porteriaSalida ? ' por ' + v.porteriaSalida : ''}`, 'etiqueta'));
     }
     ul.append(li);
   }

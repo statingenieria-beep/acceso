@@ -19,7 +19,8 @@ internal sealed class MainForm : Form
         Dock = DockStyle.Top, Height = 46, Visible = false, AutoEllipsis = true,
         TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(16, 0, 16, 0),
     };
-    private readonly System.Windows.Forms.Timer _relojSync = new() { Interval = 60_000 };
+    // Cada 15 segundos: lo que entra por una portería aparece pronto en las demás.
+    private readonly System.Windows.Forms.Timer _relojSync = new() { Interval = 15_000 };
     private (string Url, IServidorRemoto Servidor)? _remoto;
     private readonly Panel _contenido = new() { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
     private readonly Panel _opciones = new() { Dock = DockStyle.Fill, BackColor = Ui.Navy };
@@ -226,8 +227,8 @@ internal sealed class MainForm : Form
             var url = _sync.ObtenerEstado().Url!;
             if (_remoto is not { } r || r.Url != url) _remoto = r = (url, ServidorHttp.Para(url));
             var resultado = await Task.Run(() => _sync.SincronizarAsync(r.Servidor));
-            // Llegaron cambios del panel web: la pantalla abierta vuelve a leer destinos y contactos.
-            if (resultado.Aplicados > 0 && !IsDisposed) RefrescarVisible();
+            // Llegaron cambios de otras porterías o del panel web: la pantalla abierta vuelve a leer los datos.
+            if (resultado.Aplicados > 0 && !IsDisposed) RefrescarVisible(desdeServidor: true);
         }
         catch (Exception)
         {
@@ -252,10 +253,16 @@ internal sealed class MainForm : Form
         };
     }
 
-    private void RefrescarVisible()
+    private void RefrescarVisible(bool desdeServidor = false)
     {
         foreach (var (_, pagina, refrescar) in _paginas)
-            if (pagina.Visible) Ui.Try(this, refrescar);
+            if (pagina.Visible)
+                Ui.Try(this, (desdeServidor, pagina) switch
+                {
+                    (true, VisitantesPage v) => v.RefrescarSinInterrumpir,
+                    (true, CorrespondenciaPage k) => k.RefrescarSinInterrumpir,
+                    _ => refrescar,
+                });
     }
 
     private void MostrarEstadoNube()
