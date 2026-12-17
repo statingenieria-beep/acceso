@@ -1,0 +1,17 @@
+{
+  "name": "Portería STAT",
+  "short_name": "Portería",
+  "description": "Visitantes y correspondencia desde el celular de la portería.",
+  "lang": "es-CO",
+  "start_url": "/movil/",
+  "scope": "/movil/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1A33",
+  "theme_color": "#0B1A33",
+  "icons": [
+    { "src": "/movil/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/movil/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/movil/icono-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

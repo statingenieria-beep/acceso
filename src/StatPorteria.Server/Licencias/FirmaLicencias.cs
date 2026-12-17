@@ -68,14 +68,14 @@ public sealed class FirmaLicencias : IDisposable
                 "Falta STAT_CLAVE_MAESTRA o es muy corta (mínimo 32 caracteres). Genera una larga y guárdala en un lugar seguro.");
     }
 
-    private static byte[] DerivarLlave(string claveMaestra)
+    internal static byte[] DerivarLlave(string claveMaestra)
     {
         ValidarClaveMaestra(claveMaestra);
         return HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(claveMaestra), 32,
             info: Encoding.UTF8.GetBytes("STAT Porteria servidor v1"));
     }
 
-    private static byte[] Cifrar(byte[] datos, byte[] llave)
+    internal static byte[] Cifrar(byte[] datos, byte[] llave)
     {
         var nonce = RandomNumberGenerator.GetBytes(12);
         var tag = new byte[16];
@@ -85,7 +85,7 @@ public sealed class FirmaLicencias : IDisposable
         return [.. nonce, .. tag, .. cifrado];
     }
 
-    private static byte[] Descifrar(byte[] blob, byte[] llave)
+    internal static byte[] Descifrar(byte[] blob, byte[] llave)
     {
         if (blob.Length < 28) throw new CryptographicException();
         var datos = new byte[blob.Length - 28];
