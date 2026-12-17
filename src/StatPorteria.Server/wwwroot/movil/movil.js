@@ -1,5 +1,5 @@
 'use strict';
-// App del celular para porterías sin PC. Todo el texto se inserta con textContent (nunca HTML).
+// App del celular (porterías sin PC o con PC: en ese caso es una portería aparte). Todo el texto se inserta con textContent (nunca HTML).
 
 const $ = (id) => document.getElementById(id);
 let directorio = [];

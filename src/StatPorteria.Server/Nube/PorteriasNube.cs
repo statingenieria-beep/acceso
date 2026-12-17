@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Npgsql;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Directorio;
 using StatPorteria.Core.Licencias;
 using StatPorteria.Core.Sincronizacion;
 using StatPorteria.Core.Usuarios;
@@ -28,7 +29,7 @@ public sealed record PrimerAdministrador(string? Usuario, string? Nombre, string
 /// desde la web funcionan igual que con un PC. Cada celular activado es un puesto "celular" que cuenta en la licencia.
 /// </summary>
 public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, SyncService sync, FirmaLicencias firma, Cofre cofre, IConfiguration config,
-    ILogger<PorteriasNube> log) : IDisposable
+    Edificio.PorteriaVirtual virtuales, ILogger<PorteriasNube> log) : IDisposable
 {
     public const string NombrePuestoNube = "Portería en la nube";
 
@@ -70,8 +71,6 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
             await using var r = await q.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) throw new ValidationException("El código de activación no es válido.");
             licenciaId = r.GetGuid(0); puestos = r.GetInt32(1);
-            if (r.GetInt32(2) > 0)
-                throw new ValidationException("Este edificio ya usa el programa en un PC. Por ahora la app del celular es para porterías sin PC.");
             if (r.GetInt32(3) >= puestos)
                 throw new ValidationException($"Esta licencia ya tiene {puestos} puesto(s) activado(s). Pide a STAT ampliarla o desactivar uno.");
         }
@@ -139,6 +138,7 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         {
             var usuarios = new UsuariosService(base_) { Iteraciones = Iteraciones };
             var primero = usuarios.CrearPrimerAdministrador(admin.Usuario, admin.Nombre, admin.Clave);
+            await CopiarDirectorioDelPcAsync(licenciaId, base_, primero, ct);
             // La portería se activa a sí misma como puesto "nube" (no cuenta en la licencia) y hace la primera subida.
             await new SincronizacionService(base_).ActivarAsync(primero, "http://localhost", codigo, NombrePuestoNube,
                 _ => new ServidorInterno(licencias, sync, firma), ct);
@@ -160,6 +160,35 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         }
         _bases[id] = base_;
         await SincronizarAsync(id, ct);
+    }
+
+    /// <summary>
+    /// Si el edificio ya usa el programa en un PC, la portería del celular arranca con el mismo directorio (destinos y
+    /// contactos activos). Después cada portería lleva sus propios registros.
+    /// </summary>
+    private async Task CopiarDirectorioDelPcAsync(Guid licenciaId, BaseDeDatos destino, Usuario autor, CancellationToken ct)
+    {
+        Guid? pc;
+        await using (var c = await db.AbrirAsync(ct))
+        await using (var q = new NpgsqlCommand(
+            """
+            SELECT p.id FROM puestos p JOIN licencias l ON l.id = p.licencia_id
+            WHERE l.edificio_id = (SELECT edificio_id FROM licencias WHERE id = $1) AND p.tipo = 'pc' AND p.ultima_sync IS NOT NULL
+            ORDER BY p.activo DESC, p.ultima_sync DESC LIMIT 1
+            """, c))
+        {
+            q.Parameters.AddWithValue(licenciaId);
+            pc = await q.ExecuteScalarAsync(ct) as Guid?;
+        }
+        if (pc is null) return;
+        var origen = new DirectorioService(await virtuales.ObtenerAsync(pc.Value, ct), autor);
+        var nuevo = new DirectorioService(destino, autor);
+        var ids = new Dictionary<long, long>();
+        foreach (var p in origen.ListarDestinos())
+            ids[p.Id] = nuevo.GuardarDestino(p with { Id = 0 }).Id;
+        foreach (var k in origen.ListarContactos())
+            if (ids.TryGetValue(k.PlaceId, out var placeId))
+                nuevo.GuardarContacto(k with { Id = 0, PlaceId = placeId });
     }
 
     /// <summary>Después de eliminar la licencia: suelta la base de la portería en la nube y borra su carpeta.</summary>

@@ -163,14 +163,50 @@ public sealed class MovilTests(ServidorFixture f)
     }
 
     [Fact]
-    public async Task Edificio_con_PC_no_activa_celulares_y_sin_csrf_se_rechaza()
+    public async Task Edificio_con_PC_tambien_activa_celulares_con_su_directorio()
     {
-        var (_, _, codigo) = await LicenciaAsync(puestos: 3);
-        await OkAsync(await f.Cliente().PostAsJsonAsync("/api/puestos/activar", new { codigo, nombre = "PC portería" }));
-        Assert.Contains("PC", await ErrorAsync(await Celular().PostAsJsonAsync("/api/movil/activar",
-            new { codigo, nombre = "Celular", admin = new { usuario = _admin, nombre = "Ana Administradora", clave = ClaveAdmin } })));
+        var (op, licencia, codigo) = await LicenciaAsync(puestos: 3);
+        // El PC de portería ya tiene directorio y está sincronizado.
+        var carpeta = Path.Combine(Path.GetTempPath(), "stat-movil-pc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var db = new StatPorteria.Core.Datos.BaseDeDatos(Path.Combine(carpeta, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            var adminPc = new StatPorteria.Core.Usuarios.UsuariosService(db) { Iteraciones = 10_000 }.CrearPrimerAdministrador("pc" + _admin, "Admin PC", ClaveAdmin);
+            var dir = new StatPorteria.Core.Directorio.DirectorioService(db, adminPc);
+            var apto = dir.GuardarDestino(new StatPorteria.Core.Directorio.Place { Kind = StatPorteria.Core.Directorio.PlaceKind.Apartamento, Label = "Torre 2 - 202" });
+            dir.GuardarContacto(new StatPorteria.Core.Directorio.Contact
+            {
+                PlaceId = apto.Id, Kind = StatPorteria.Core.Directorio.ContactKind.Residente, FullName = "Marta Díaz", Phone = "3009998877",
+            });
+            var sync = new StatPorteria.Core.Sincronizacion.SincronizacionService(db);
+            await sync.ActivarAsync(adminPc, "http://localhost", codigo, "PC portería", _ => new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()));
+            Assert.Null((await sync.SincronizarAsync(new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()))).Error);
 
-        var sinCabecera = await f.Cliente().PostAsJsonAsync("/api/movil/activar", new { codigo, nombre = "Celular" });
+            var cel = Celular();
+            await OkAsync(await cel.PostAsJsonAsync("/api/movil/activar",
+                new { codigo, nombre = "Celular norte", admin = new { usuario = _admin, nombre = "Ana Administradora", clave = ClaveAdmin } }));
+            await OkAsync(await cel.PostAsJsonAsync("/api/movil/sesion", new { usuario = _admin, clave = ClaveAdmin }));
+            var destino = (await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/directorio")).EnumerateArray().Single();
+            Assert.Contains("202", destino.GetProperty("destino").GetString());
+            Assert.Equal("Marta Díaz", destino.GetProperty("contactos").EnumerateArray().Single().GetProperty("nombre").GetString());
+
+            // PC + 2 celulares = 3 puestos; el cuarto no entra.
+            await OkAsync(await Celular().PostAsJsonAsync("/api/movil/activar", new { codigo, nombre = "Celular sur" }));
+            Assert.Contains("ya tiene 3 puesto", await ErrorAsync(await Celular().PostAsJsonAsync("/api/movil/activar", new { codigo, nombre = "Celular 4" })));
+            var puestos = await op.GetFromJsonAsync<JsonElement>($"/api/licencias/{licencia}/puestos");
+            Assert.Equal(3, puestos.GetArrayLength());
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(carpeta, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task Activar_celular_exige_cabecera_y_codigo_valido()
+    {
+        var sinCabecera = await f.Cliente().PostAsJsonAsync("/api/movil/activar", new { codigo = "AAAA-BBBB-CCCC-DDDD", nombre = "Celular" });
         Assert.Equal(HttpStatusCode.Forbidden, sinCabecera.StatusCode);
         Assert.Contains("no es válido", await ErrorAsync(await Celular().PostAsJsonAsync("/api/movil/activar", new { codigo = "AAAA-BBBB-CCCC-DDDD", nombre = "Celular" })));
     }
