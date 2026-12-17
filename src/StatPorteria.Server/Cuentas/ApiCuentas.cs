@@ -5,6 +5,8 @@ namespace StatPorteria.Server.Cuentas;
 public sealed record SolicitudRegistro(string? Nombre, string? Correo, string? Telefono, string? Empresa, string? Clave);
 public sealed record SolicitudCuentaSesion(string? Correo, string? Clave);
 public sealed record SolicitudEdificioCuenta(string? Nombre, string? Direccion);
+public sealed record SolicitudClaveCuenta(string? Actual, string? Nueva);
+public sealed record SolicitudClaveTemporal(string? Clave);
 
 /// <summary>
 /// Registro y cuenta de clientes en la web (/api/cuenta/*), y la revisión de cuentas en el panel de STAT
@@ -27,7 +29,7 @@ public static class ApiCuentas
             MaxAge = CuentasService.DuracionSesion,
         });
 
-    private static object Vista(Cuenta c) => new { c.Nombre, c.Correo, c.Empresa, c.Estado };
+    private static object Vista(Cuenta c) => new { c.Nombre, c.Correo, c.Empresa, c.Estado, c.DebeCambiar };
 
     /// <summary>Ruta del programa para descargar, si está en la imagen.</summary>
     public static string? RutaPrograma(IConfiguration config)
@@ -65,6 +67,10 @@ public static class ApiCuentas
                 return Results.Json(new { error = "Inicia sesión." }, statusCode: StatusCodes.Status401Unauthorized);
             if (!HttpMethods.IsGet(http.Request.Method) && http.Request.Headers[Api.Api.CabeceraCsrf] != "1")
                 return Results.Json(new { error = "Solicitud rechazada." }, statusCode: StatusCodes.Status403Forbidden);
+            // Con contraseña temporal solo puede ver sus datos, cambiarla o salir.
+            if (cuenta.DebeCambiar && http.Request.Path != "/api/cuenta/yo" && http.Request.Path != "/api/cuenta/clave"
+                && !HttpMethods.IsDelete(http.Request.Method))
+                return Results.Json(new { error = "Primero cambia tu contraseña." }, statusCode: StatusCodes.Status403Forbidden);
             http.Items[Clave] = cuenta;
             return await next(ctx);
         });
@@ -82,6 +88,12 @@ public static class ApiCuentas
             diasPrueba = CuentasService.DiasPrueba,
             programaDisponible = RutaPrograma(config) is not null,
         }));
+
+        g.MapPost("/clave", async (SolicitudClaveCuenta s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            await cuentas.CambiarClaveAsync(Actual(ctx), s.Actual, s.Nueva, ctx.Request.Cookies[CuentasService.Cookie]!, ct);
+            return Results.NoContent();
+        });
 
         g.MapGet("/edificios", async (CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(await cuentas.EdificiosAsync(Actual(ctx), ct)));
@@ -116,6 +128,15 @@ public static class ApiCuentas
             await cuentas.RevisarAsync(actual(ctx), id, aprobar: true, ct);
             return Results.NoContent();
         });
+
+        panel.MapPost("/cuentas/{id:guid}/clave", async (Guid id, SolicitudClaveTemporal s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+        {
+            await cuentas.RestablecerClaveAsync(actual(ctx), id, s.Clave, ct);
+            return Results.NoContent();
+        });
+
+        panel.MapDelete("/cuentas/{id:guid}", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(new { edificios = await cuentas.EliminarAsync(actual(ctx), id, ct) }));
 
         panel.MapPost("/cuentas/{id:guid}/rechazar", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
         {

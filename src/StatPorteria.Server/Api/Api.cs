@@ -129,6 +129,12 @@ public static class Api
             return Results.NoContent();
         });
 
+        panel.MapDelete("/licencias/{id:guid}", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        {
+            await l.EliminarLicenciaAsync(Actual(ctx), id, ct);
+            return Results.NoContent();
+        });
+
         panel.MapPost("/licencias/{id:guid}/suspender", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
         {
             await l.CambiarEstadoAsync(Actual(ctx), id, activa: false, ct);

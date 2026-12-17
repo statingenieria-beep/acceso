@@ -53,6 +53,13 @@ async function mostrarCuenta() {
   $('quien').textContent = c.nombre;
   $('nombre-edificio').textContent = 'Mi cuenta';
   $('sync').textContent = c.empresa ? `${c.empresa} · ${c.correo}` : c.correo;
+  $('cta-cambiar').hidden = !c.debeCambiar;
+  if (c.debeCambiar) {
+    $('cta-pendiente').hidden = true;
+    $('cta-aprobada').hidden = true;
+    $('cc-actual').focus();
+    return;
+  }
   const aprobada = c.estado === 'aprobada';
   $('cta-pendiente').hidden = aprobada;
   $('cta-aprobada').hidden = !aprobada;
@@ -134,6 +141,18 @@ $('form-registro').addEventListener('submit', async (ev) => {
     ev.target.reset();
     await mostrarCuenta();
   } catch (e) { $('r-error').textContent = e.message; }
+});
+
+$('form-cta-clave').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('cc-error').textContent = '';
+  const actual = $('cc-actual').value, nueva = $('cc-nueva').value;
+  if (nueva !== $('cc-repetir').value) { $('cc-error').textContent = 'Las dos contraseñas nuevas no coinciden.'; return; }
+  try {
+    await apiCuenta('POST', '/clave', { actual, nueva });
+    for (const id of ['cc-actual', 'cc-nueva', 'cc-repetir']) $(id).value = '';
+    await mostrarCuenta();
+  } catch (e) { $('cc-error').textContent = e.message; }
 });
 
 $('form-cta-edificio').addEventListener('submit', (ev) => {

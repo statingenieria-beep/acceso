@@ -177,6 +177,35 @@ public sealed class ServidorTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Eliminar_licencia_borra_puestos_y_datos_pero_no_el_edificio()
+    {
+        var (op, edificio, creada) = await EdificioConLicenciaAsync(puestos: 2);
+        var c = f.Cliente();
+        var act = (await (await c.PostAsJsonAsync("/api/puestos/activar", new { codigo = creada.Codigo, nombre = "PC 1" }))
+            .Content.ReadFromJsonAsync<ActivacionDto>())!;
+        using (var subir = new HttpRequestMessage(HttpMethod.Post, "/api/sync/subir")
+        {
+            Content = JsonContent.Create(new { cambios = new[] { new { tabla = "places", id = 1, datos = new { label = "Apto 101" } } } }),
+        })
+        {
+            subir.Headers.Authorization = new AuthenticationHeaderValue("Bearer", act.Token);
+            (await c.SendAsync(subir)).EnsureSuccessStatusCode();
+        }
+
+        var r = await op.DeleteAsync($"/api/licencias/{creada.Licencia.Id}");
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+
+        Assert.Empty((await op.GetFromJsonAsync<JsonElement>($"/api/edificios/{edificio}/licencias")).EnumerateArray());
+        Assert.Contains((await op.GetFromJsonAsync<JsonElement>("/api/edificios")).EnumerateArray(), e => e.GetProperty("id").GetGuid() == edificio);
+        var renovar = new HttpRequestMessage(HttpMethod.Get, "/api/puestos/licencia");
+        renovar.Headers.Authorization = new AuthenticationHeaderValue("Bearer", act.Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(renovar)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PostAsJsonAsync("/api/puestos/activar", new { codigo = creada.Codigo, nombre = "PC 2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.DeleteAsync($"/api/licencias/{creada.Licencia.Id}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Codigo_nuevo_invalida_el_anterior_y_puesto_desactivado_pierde_acceso()
     {
         var (op, _, creada) = await EdificioConLicenciaAsync(puestos: 3);

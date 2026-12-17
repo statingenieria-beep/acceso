@@ -161,6 +161,62 @@ public sealed class CuentasTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Contrasena_temporal_obliga_a_cambiarla()
+    {
+        var (c, correo) = await RegistradoAsync();
+        var op = await f.OperadorAsync();
+        var id = await IdCuentaAsync(op, correo);
+        (await op.PostAsync($"/api/cuentas/{id}/aprobar", null)).EnsureSuccessStatusCode();
+
+        Assert.Contains("al menos", await ErrorAsync(await op.PostAsJsonAsync($"/api/cuentas/{id}/clave", new { clave = "corta" })));
+        (await op.PostAsJsonAsync($"/api/cuentas/{id}/clave", new { clave = "Temporal-123" })).EnsureSuccessStatusCode();
+
+        // La sesión abierta se cierra y la contraseña anterior ya no sirve.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/cuenta/yo")).StatusCode);
+        Assert.Equal("Correo o contraseña incorrectos.", await ErrorAsync(
+            await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = Clave })));
+
+        var t = Cliente();
+        (await t.PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = "Temporal-123" })).EnsureSuccessStatusCode();
+        var yo = await t.GetFromJsonAsync<JsonElement>("/api/cuenta/yo");
+        Assert.True(yo.GetProperty("cuenta").GetProperty("debeCambiar").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await t.GetAsync("/api/cuenta/edificios")).StatusCode);
+
+        Assert.Contains("no es correcta", await ErrorAsync(
+            await t.PostAsJsonAsync("/api/cuenta/clave", new { actual = "Otra-cosa-1", nueva = "Nueva-Clave-9" })));
+        (await t.PostAsJsonAsync("/api/cuenta/clave", new { actual = "Temporal-123", nueva = "Nueva-Clave-9" })).EnsureSuccessStatusCode();
+        yo = await t.GetFromJsonAsync<JsonElement>("/api/cuenta/yo");
+        Assert.False(yo.GetProperty("cuenta").GetProperty("debeCambiar").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await t.GetAsync("/api/cuenta/edificios")).StatusCode);
+        (await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = "Nueva-Clave-9" })).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Eliminar_cuenta_deja_sus_edificios_sin_dueno()
+    {
+        var (c, correo) = await RegistradoAsync();
+        var op = await f.OperadorAsync();
+        var id = await IdCuentaAsync(op, correo);
+        (await op.PostAsync($"/api/cuentas/{id}/aprobar", null)).EnsureSuccessStatusCode();
+        var nombre = "Cedro " + Guid.NewGuid().ToString("N")[..6];
+        (await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre })).EnsureSuccessStatusCode();
+
+        var r = await op.DeleteAsync($"/api/cuentas/{id}");
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        Assert.Equal(1, (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("edificios").GetInt32());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/cuenta/yo")).StatusCode);
+        Assert.Equal("Correo o contraseña incorrectos.", await ErrorAsync(
+            await Cliente().PostAsJsonAsync("/api/cuenta/sesion", new { correo, clave = Clave })));
+        Assert.DoesNotContain((await op.GetFromJsonAsync<JsonElement>("/api/cuentas")).EnumerateArray(),
+            x => x.GetProperty("correo").GetString() == correo);
+        // El edificio sigue en el panel de STAT.
+        Assert.Contains((await op.GetFromJsonAsync<JsonElement>("/api/edificios")).EnumerateArray(),
+            e => e.GetProperty("nombre").GetString() == nombre);
+        Assert.Contains("ya no existe", await ErrorAsync(await op.DeleteAsync($"/api/cuentas/{id}")));
+    }
+
+    [Fact]
     public async Task Desde_internet_hay_registro_pero_no_revision_de_cuentas()
     {
         var c = Cliente();

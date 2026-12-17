@@ -62,6 +62,18 @@
   </section>
 
   <section id="vista-cuenta" hidden>
+    <div id="cta-cambiar" class="tarjeta" hidden>
+      <h2>Crea tu nueva contraseña</h2>
+      <p>Entraste con una contraseña temporal que te dio STAT. Por seguridad, cámbiala ahora para continuar.</p>
+      <form id="form-cta-clave">
+        <label>Contraseña temporal <input id="cc-actual" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <label>Nueva contraseña (mínimo 8 caracteres) <input id="cc-nueva" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+        <label>Repite la nueva contraseña <input id="cc-repetir" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+        <button type="submit">Guardar contraseña</button>
+      </form>
+      <p class="error" id="cc-error" role="alert"></p>
+    </div>
+
     <div id="cta-pendiente" class="tarjeta" hidden>
       <h2>Tu cuenta está en revisión</h2>
       <p>Gracias por registrarte. STAT revisa cada cuenta nueva y te contactará pronto. Cuando esté aprobada, entra de nuevo aquí para crear tus edificios y descargar el programa.</p>
