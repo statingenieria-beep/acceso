@@ -32,7 +32,8 @@ public sealed class SincronizacionService(BaseDeDatos db)
         ["contacts"] = "SELECT id, place_id, kind, full_name, phone, email, whatsapp_opt_in, email_opt_in, active, created_at, updated_at FROM contacts",
         ["visits"] = """
             SELECT id, doc_mask, given_names, family_names, place_id, contact_id, authorized_by, host_authorized, plate,
-                   CASE WHEN photo IS NULL THEN 0 ELSE 1 END AS has_photo, is_test, entered_at, exited_at, created_by, exited_by
+                   CASE WHEN photo IS NULL THEN 0 ELSE 1 END AS has_photo, is_test, entered_at, exited_at, created_by, exited_by,
+                   entry_gate, exit_gate
             FROM visits
             """,
         ["parcels"] = """
@@ -60,7 +61,8 @@ public sealed class SincronizacionService(BaseDeDatos db)
         using var c = db.Abrir();
         var ajustes = Ajustes(c);
         var licencia = LicenciaGuardada(ajustes);
-        var pendientes = Convert.ToInt32(Sql.Scalar(c, null, "SELECT count(*) FROM sync_changes"));
+        var pendientes = Convert.ToInt32(Sql.Scalar(c, null, ajustes.ContainsKey("rep_bajado")
+            ? "SELECT count(DISTINCT tbl || uid) FROM rep_log" : "SELECT count(*) FROM sync_changes"));
         DateTime? ultima = ajustes.TryGetValue("ultima_sync", out var u) && u is not null ? Sql.Utc(u) : null;
         var activado = ajustes.ContainsKey("token");
         return new EstadoSync(activado, ajustes.GetValueOrDefault("url"), licencia,
@@ -190,6 +192,18 @@ public sealed class SincronizacionService(BaseDeDatos db)
             var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
             if (token is null) return new ResultadoSync(0, 0, "Este PC no está activado en el servidor.");
 
+            // Servidor con datos compartidos: todas las porterías del edificio trabajan sobre los mismos datos.
+            try
+            {
+                var (subidos, recibidos) = await CompartirAsync(servidor, token, ct);
+                Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));
+                Guardar("ultimo_error", null);
+                return new ResultadoSync(subidos, ObtenerEstado().Pendientes, null, recibidos);
+            }
+            catch (NotSupportedException) { }
+            catch (RechazoServidorException e) when (e.Codigo == HttpStatusCode.NotFound) { }
+
+            // Servidor anterior: solo se envía una copia de los datos de este PC.
             // Al menos una llamada aunque no haya cambios, para renovar la licencia y recibir cambios del panel web.
             for (var vuelta = 0; vuelta < 200; vuelta++)
             {
@@ -229,6 +243,37 @@ public sealed class SincronizacionService(BaseDeDatos db)
         {
             _enCurso.Release();
         }
+    }
+
+    /// <summary>
+    /// Sube los registros de este PC y baja los de las demás porterías. La primera vez sube todo lo que existe.
+    /// Devuelve cuántos registros subió y cuántos llegaron.
+    /// </summary>
+    private async Task<(int Subidos, int Recibidos)> CompartirAsync(IServidorRemoto servidor, string token, CancellationToken ct)
+    {
+        var rep = new Replicacion(db);
+        var primeraVez = Ajuste("rep_bajado") is null;
+        var bajado = long.TryParse(Ajuste("rep_bajado"), out var b) ? b : 0;
+        if (primeraVez) rep.AnotarTodo();
+        int subidos = 0, recibidos = 0;
+        for (var vuelta = 0; vuelta < 500; vuelta++)
+        {
+            var (hasta, filas, hayMas) = rep.Leer(0);
+            var respuesta = await servidor.CompartirAsync(token, filas, bajado, ct);
+            GuardarLicencia(respuesta.Licencia);
+            // Lo enviado ya está en el servidor; los registros que allá ya existían toman el uid del servidor.
+            rep.Olvidar(hasta);
+            rep.CambiarUids(respuesta.Remaps);
+            rep.Aplicar(respuesta.Cambios, servidor: false);
+            bajado = respuesta.Hasta;
+            Guardar("rep_bajado", bajado.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            subidos += filas.Count;
+            recibidos += respuesta.Cambios.Count;
+            if (!hayMas && !respuesta.HayMas) break;
+        }
+        // La cola de la sincronización anterior (copia por PC) ya no se usa con este servidor.
+        using (var c = db.Abrir()) Sql.Exec(c, null, "DELETE FROM sync_changes");
+        return (subidos, recibidos);
     }
 
     private ResultadoSync Fallo(int enviados, string mensaje)

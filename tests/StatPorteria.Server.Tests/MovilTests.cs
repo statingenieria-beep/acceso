@@ -24,8 +24,11 @@ public sealed class MovilTests(ServidorFixture f)
             .Content.ReadFromJsonAsync<EdificioDto>();
         var lic = await (await op.PostAsJsonAsync($"/api/edificios/{e!.Id}/licencias",
             new { puestos, vence = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM-dd") })).Content.ReadFromJsonAsync<CreadaDto>();
-        return (op, lic!.Licencia.Id, lic.Codigo);
+        _licencia = lic!.Licencia.Id;
+        return (op, lic.Licencia.Id, lic.Codigo);
     }
+
+    private Guid _licencia;
 
     private HttpClient Celular()
     {
@@ -37,7 +40,7 @@ public sealed class MovilTests(ServidorFixture f)
     private async Task SincronizarNubeAsync()
     {
         var nube = f.Fabrica.Services.GetRequiredService<PorteriasNube>();
-        foreach (var id in await nube.TodasAsync()) Assert.Null((await nube.SincronizarAsync(id)).Error);
+        if (await nube.PorteriaDeLicenciaAsync(_licencia) is { } id) Assert.Null((await nube.SincronizarAsync(id)).Error);
     }
 
     private static async Task<string> ErrorAsync(HttpResponseMessage r, HttpStatusCode codigo = HttpStatusCode.BadRequest)
@@ -167,7 +170,7 @@ public sealed class MovilTests(ServidorFixture f)
     }
 
     [Fact]
-    public async Task Edificio_con_PC_tambien_activa_celulares_con_su_directorio()
+    public async Task El_PC_y_los_celulares_comparten_los_datos_del_edificio()
     {
         var (op, licencia, codigo) = await LicenciaAsync(puestos: 3);
         // El PC de portería ya tiene directorio y está sincronizado.
@@ -175,7 +178,7 @@ public sealed class MovilTests(ServidorFixture f)
         try
         {
             var db = new StatPorteria.Core.Datos.BaseDeDatos(Path.Combine(carpeta, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
-            var adminPc = new StatPorteria.Core.Usuarios.UsuariosService(db) { Iteraciones = 10_000 }.CrearPrimerAdministrador("pc" + _admin, "Admin PC", ClaveAdmin);
+            var adminPc = new StatPorteria.Core.Usuarios.UsuariosService(db) { Iteraciones = 10_000 }.CrearPrimerAdministrador(_admin, "Admin PC", ClaveAdmin);
             var dir = new StatPorteria.Core.Directorio.DirectorioService(db, adminPc);
             var apto = dir.GuardarDestino(new StatPorteria.Core.Directorio.Place { Kind = StatPorteria.Core.Directorio.PlaceKind.Apartamento, Label = "Torre 2 - 202" });
             dir.GuardarContacto(new StatPorteria.Core.Directorio.Contact
@@ -186,13 +189,40 @@ public sealed class MovilTests(ServidorFixture f)
             await sync.ActivarAsync(adminPc, "http://localhost", codigo, "PC portería", _ => new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()));
             Assert.Null((await sync.SincronizarAsync(new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()))).Error);
 
+            // El celular entra con los mismos usuarios del PC (no pide crear administrador) y ve el mismo directorio.
             var cel = Celular();
-            await OkAsync(await cel.PostAsJsonAsync("/api/movil/activar",
-                new { codigo, nombre = "Celular norte", admin = new { usuario = _admin, nombre = "Ana Administradora", clave = ClaveAdmin } }));
+            await OkAsync(await cel.PostAsJsonAsync("/api/movil/activar", new { codigo, nombre = "Celular norte" }));
             await OkAsync(await cel.PostAsJsonAsync("/api/movil/sesion", new { usuario = _admin, clave = ClaveAdmin }));
             var destino = (await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/directorio")).EnumerateArray().Single();
             Assert.Contains("202", destino.GetProperty("destino").GetString());
-            Assert.Equal("Marta Díaz", destino.GetProperty("contactos").EnumerateArray().Single().GetProperty("nombre").GetString());
+            var contacto = destino.GetProperty("contactos").EnumerateArray().Single();
+            Assert.Equal("Marta Díaz", contacto.GetProperty("nombre").GetString());
+
+            // Entra por el celular y sale por el PC.
+            var v = await OkAsync(await cel.PostAsJsonAsync("/api/movil/p/visitas", new
+            {
+                documento = "1.098.765.432", nombres = "Pedro", apellidos = "Gómez", placeId = destino.GetProperty("id").GetInt64(),
+                contactId = contacto.GetProperty("id").GetInt64(), autorizoVisitado = true, aceptoDatos = true,
+            }));
+            Assert.Null((await sync.SincronizarAsync(new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()))).Error);
+            var enPc = new StatPorteria.Core.Visitas.VisitasService(db, adminPc) { Porteria = "PC portería" };
+            var visita = enPc.ConsultarCedula("1098765432").IngresoActivo;
+            Assert.NotNull(visita);
+            Assert.Equal("Celular norte", visita!.PorteriaIngreso);
+            enPc.RegistrarSalida(visita.Id);
+            Assert.Null((await sync.SincronizarAsync(new StatPorteria.Core.Sincronizacion.ServidorHttp(f.Cliente()))).Error);
+            var lista = await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/visitas?dentro=true");
+            Assert.Equal(0, lista.GetArrayLength());
+
+            // En la web, un solo edificio con los datos de todas las porterías.
+            var web = f.Cliente();
+            await OkAsync(await web.PostAsJsonAsync("/api/edificio/sesion", new { usuario = _admin, clave = ClaveAdmin }));
+            web.DefaultRequestHeaders.Add("X-Stat", "1");
+            var edificios = await web.GetFromJsonAsync<JsonElement>("/api/edificio/accesos");
+            Assert.Equal(1, edificios.GetArrayLength());
+            var enWeb = (await web.GetFromJsonAsync<JsonElement>("/api/edificio/visitas")).EnumerateArray().Single();
+            Assert.Equal("Celular norte", enWeb.GetProperty("porteriaEntrada").GetString());
+            Assert.Equal("PC portería", enWeb.GetProperty("porteriaSalida").GetString());
 
             // PC + 2 celulares = 3 puestos; el cuarto no entra.
             await OkAsync(await Celular().PostAsJsonAsync("/api/movil/activar", new { codigo, nombre = "Celular sur" }));

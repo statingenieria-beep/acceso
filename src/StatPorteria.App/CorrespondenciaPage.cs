@@ -149,6 +149,13 @@ internal sealed class CorrespondenciaPage : UserControl
     }
 
 
+    /// <summary>Llegaron datos de otra portería: con el formulario abierto solo se actualiza la lista, para no cambiarle nada al vigilante.</summary>
+    public void RefrescarSinInterrumpir()
+    {
+        if (_formulario.Visible) Recargar();
+        else Refrescar();
+    }
+
     public void Refrescar()
     {
         var seleccionado = (_destino.SelectedItem as Place)?.Id;

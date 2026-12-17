@@ -142,7 +142,7 @@ public static class ApiMovil
         g.MapGet("/inicio", (HttpContext ctx) =>
         {
             var s = Actual(ctx);
-            var visitas = new VisitasService(s.Base, s.Usuario);
+            var visitas = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre };
             var lic = new ControlLicencia(s.Base).Evaluar();
             return Results.Ok(new
             {
@@ -170,7 +170,7 @@ public static class ApiMovil
         g.MapGet("/cedula", (string? doc, HttpContext ctx) =>
         {
             var s = Actual(ctx);
-            var r = new VisitasService(s.Base, s.Usuario).ConsultarCedula(doc);
+            var r = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.ConsultarCedula(doc);
             return Results.Ok(new
             {
                 r.Documento, r.Nombres, r.Apellidos,
@@ -189,7 +189,7 @@ public static class ApiMovil
                 if (foto.Length > FotoStore.MaxBytes) throw new ValidationException("La foto es muy grande.");
                 if (foto.Length < 3 || foto[0] != 0xFF || foto[1] != 0xD8) throw new ValidationException("La foto debe ser JPG.");
             }
-            var v = new VisitasService(s.Base, s.Usuario).RegistrarIngreso(new NuevoIngreso
+            var v = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.RegistrarIngreso(new NuevoIngreso
             {
                 Documento = n.Documento, Nombres = n.Nombres ?? "", Apellidos = n.Apellidos ?? "", PlaceId = n.PlaceId, ContactId = n.ContactId,
                 AutorizoVisitado = n.AutorizoVisitado, AceptoDatos = n.AceptoDatos, Autorizador = n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
@@ -200,21 +200,21 @@ public static class ApiMovil
         g.MapGet("/visitas", (string? texto, bool? dentro, HttpContext ctx) =>
         {
             var s = Actual(ctx);
-            var lista = new VisitasService(s.Base, s.Usuario).Listar(new FiltroVisitas
+            var lista = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.Listar(new FiltroVisitas
             {
                 Texto = Corto(texto), SoloDentro = dentro == true, Limite = 200,
             });
             return Results.Ok(lista.Select(v => new
             {
                 v.Id, visitante = v.NombreCompleto, cedula = v.DocumentoEnmascarado, v.Destino, v.Visitado, v.Placa, v.Ingreso, v.Salida,
-                v.Dentro, foto = v.Foto is not null,
+                v.Dentro, foto = v.Foto is not null, porteriaEntrada = v.PorteriaIngreso, porteriaSalida = v.PorteriaSalida,
             }));
         });
 
         g.MapPost("/visitas/{id:long}/salida", (long id, HttpContext ctx) =>
         {
             var s = Actual(ctx);
-            var v = new VisitasService(s.Base, s.Usuario).RegistrarSalida(id);
+            var v = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.RegistrarSalida(id);
             return Results.Ok(new { v.Id, v.Salida });
         });
 

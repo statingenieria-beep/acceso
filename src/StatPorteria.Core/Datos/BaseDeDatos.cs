@@ -240,6 +240,77 @@ public sealed class BaseDeDatos
 
         // 9: Ley 1581: cada ingreso guarda que el visitante conoció el aviso de privacidad y autorizó el uso de sus datos.
         "ALTER TABLE visits ADD COLUMN data_consent INTEGER NOT NULL DEFAULT 0;",
+
+        // 10: datos compartidos del edificio. Cada registro tiene un identificador único (uid) que es el mismo en el
+        // PC, en el servidor y en los celulares; rep_log anota cada cambio por uid para subir y bajar en orden.
+        // Las visitas guardan por qué portería entraron y salieron.
+        """
+        CREATE TABLE rep_log (
+            seq  INTEGER PRIMARY KEY AUTOINCREMENT,
+            tbl  TEXT NOT NULL,
+            uid  TEXT NOT NULL,
+            src  TEXT
+        );
+        CREATE INDEX ix_rep_log_uid ON rep_log(tbl, uid);
+        ALTER TABLE visits ADD COLUMN entry_gate TEXT;
+        ALTER TABLE visits ADD COLUMN exit_gate TEXT;
+        ALTER TABLE users ADD COLUMN uid TEXT;
+        UPDATE users SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_users_uid ON users(uid);
+        CREATE TRIGGER uid_users AFTER INSERT ON users WHEN NEW.uid IS NULL BEGIN UPDATE users SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_users_i AFTER INSERT ON users WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('users', NEW.uid); END;
+        CREATE TRIGGER rep_users_u AFTER UPDATE OF uid, username, full_name, role, pass_hash, must_change, active ON users WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('users', NEW.uid); END;
+        CREATE TRIGGER rep_users_d AFTER DELETE ON users WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('users', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'users', uid FROM users ORDER BY id;
+        ALTER TABLE places ADD COLUMN uid TEXT;
+        UPDATE places SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_places_uid ON places(uid);
+        CREATE TRIGGER uid_places AFTER INSERT ON places WHEN NEW.uid IS NULL BEGIN UPDATE places SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_places_i AFTER INSERT ON places WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('places', NEW.uid); END;
+        CREATE TRIGGER rep_places_u AFTER UPDATE ON places WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('places', NEW.uid); END;
+        CREATE TRIGGER rep_places_d AFTER DELETE ON places WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('places', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'places', uid FROM places ORDER BY id;
+        ALTER TABLE contacts ADD COLUMN uid TEXT;
+        UPDATE contacts SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_contacts_uid ON contacts(uid);
+        CREATE TRIGGER uid_contacts AFTER INSERT ON contacts WHEN NEW.uid IS NULL BEGIN UPDATE contacts SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_contacts_i AFTER INSERT ON contacts WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('contacts', NEW.uid); END;
+        CREATE TRIGGER rep_contacts_u AFTER UPDATE ON contacts WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('contacts', NEW.uid); END;
+        CREATE TRIGGER rep_contacts_d AFTER DELETE ON contacts WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('contacts', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'contacts', uid FROM contacts ORDER BY id;
+        ALTER TABLE visitors ADD COLUMN uid TEXT;
+        UPDATE visitors SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_visitors_uid ON visitors(uid);
+        CREATE TRIGGER uid_visitors AFTER INSERT ON visitors WHEN NEW.uid IS NULL BEGIN UPDATE visitors SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_visitors_i AFTER INSERT ON visitors WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visitors', NEW.uid); END;
+        CREATE TRIGGER rep_visitors_u AFTER UPDATE ON visitors WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visitors', NEW.uid); END;
+        CREATE TRIGGER rep_visitors_d AFTER DELETE ON visitors WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visitors', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'visitors', uid FROM visitors ORDER BY id;
+        ALTER TABLE visits ADD COLUMN uid TEXT;
+        UPDATE visits SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_visits_uid ON visits(uid);
+        CREATE TRIGGER uid_visits AFTER INSERT ON visits WHEN NEW.uid IS NULL BEGIN UPDATE visits SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_visits_i AFTER INSERT ON visits WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visits', NEW.uid); END;
+        CREATE TRIGGER rep_visits_u AFTER UPDATE ON visits WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visits', NEW.uid); END;
+        CREATE TRIGGER rep_visits_d AFTER DELETE ON visits WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('visits', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'visits', uid FROM visits ORDER BY id;
+        ALTER TABLE parcels ADD COLUMN uid TEXT;
+        UPDATE parcels SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_parcels_uid ON parcels(uid);
+        CREATE TRIGGER uid_parcels AFTER INSERT ON parcels WHEN NEW.uid IS NULL BEGIN UPDATE parcels SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_parcels_i AFTER INSERT ON parcels WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcels', NEW.uid); END;
+        CREATE TRIGGER rep_parcels_u AFTER UPDATE ON parcels WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcels', NEW.uid); END;
+        CREATE TRIGGER rep_parcels_d AFTER DELETE ON parcels WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcels', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'parcels', uid FROM parcels ORDER BY id;
+        ALTER TABLE parcel_notices ADD COLUMN uid TEXT;
+        UPDATE parcel_notices SET uid = lower(hex(randomblob(16)));
+        CREATE UNIQUE INDEX ux_parcel_notices_uid ON parcel_notices(uid);
+        CREATE TRIGGER uid_parcel_notices AFTER INSERT ON parcel_notices WHEN NEW.uid IS NULL BEGIN UPDATE parcel_notices SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_parcel_notices_i AFTER INSERT ON parcel_notices WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcel_notices', NEW.uid); END;
+        CREATE TRIGGER rep_parcel_notices_u AFTER UPDATE ON parcel_notices WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcel_notices', NEW.uid); END;
+        CREATE TRIGGER rep_parcel_notices_d AFTER DELETE ON parcel_notices WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcel_notices', OLD.uid); END;
+        INSERT INTO rep_log(tbl, uid) SELECT 'parcel_notices', uid FROM parcel_notices ORDER BY id;
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

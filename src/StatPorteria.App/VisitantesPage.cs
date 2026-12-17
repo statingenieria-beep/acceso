@@ -1,3 +1,4 @@
+using StatPorteria.Core.Sincronizacion;
 using System.Diagnostics;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
@@ -55,7 +56,8 @@ internal sealed class VisitantesPage : UserControl
     {
         _usuario = usuario;
         _db = db;
-        _visitas = new VisitasService(db, usuario);
+        // Cada visita queda con la portería por la que entró y salió (el nombre de este puesto en el servidor).
+        _visitas = new VisitasService(db, usuario) { Porteria = new SincronizacionService(db).ObtenerEstado().Licencia?.Puesto };
         _directorio = new DirectorioService(db, usuario);
         BackColor = Ui.Fondo;
         Padding = new Padding(24, 20, 24, 20);
@@ -235,6 +237,17 @@ internal sealed class VisitantesPage : UserControl
     // ---------- Datos ----------
 
     /// <summary>Recarga destinos (pueden cambiar en Directorio) y la lista de visitas.</summary>
+    /// <summary>Llegaron datos de otra portería: con el formulario abierto solo se actualiza la lista, para no cambiarle nada al vigilante.</summary>
+    public void RefrescarSinInterrumpir()
+    {
+        if (_formulario.Visible) Recargar();
+        else Refrescar();
+    }
+
+    /// <summary>Por qué portería, si se registró en otra distinta a esta.</summary>
+    private string Por(string? porteria) =>
+        porteria is { Length: > 0 } && porteria != _visitas.Porteria ? " por " + porteria : "";
+
     public void Refrescar()
     {
         var seleccionado = (_destino.SelectedItem as Place)?.Id;
@@ -279,7 +292,7 @@ internal sealed class VisitantesPage : UserControl
             $"{v.NombreCompleto}{(v.EsPrueba ? " (prueba)" : "")}\n" +
                 string.Join(" · ", new[] { v.DocumentoEnmascarado, v.Placa is { Length: > 0 } pl ? "placa " + pl : null }.Where(x => !string.IsNullOrEmpty(x))),
             $"{v.Destino}\n" + (v.Visitado is { Length: > 0 } vis ? "Visita a " + vis : "Sin persona indicada"),
-            v.Dentro ? $"Dentro\nentró {Ui.Cuando(v.Ingreso)}" : $"Salió {Ui.Cuando(v.Salida!.Value)}\nentró {Ui.Cuando(v.Ingreso)}",
+            (v.Dentro ? "Dentro" : $"Salió {Ui.Cuando(v.Salida!.Value)}{Por(v.PorteriaSalida)}") + $"\nentró {Ui.Cuando(v.Ingreso)}{Por(v.PorteriaIngreso)}",
             $"{v.Autorizo}\n" + (v.RegistroIngreso is { } ri ? "registró " + ri + (v.RegistroSalida is { } rs && rs != ri ? ", salida " + rs : "") : ""),
             v)).ToList();
 

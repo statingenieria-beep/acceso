@@ -45,6 +45,7 @@ builder.Services.AddSingleton<CambiosWeb>();
 builder.Services.AddSingleton<CuentasService>();
 builder.Services.AddSingleton(new Cofre(claveMaestra));
 builder.Services.AddSingleton<PorteriasNube>();
+builder.Services.AddSingleton<CompartirService>();
 builder.Services.AddHostedService<SincronizacionNube>();
 // Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);

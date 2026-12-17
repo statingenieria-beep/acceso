@@ -19,6 +19,10 @@ public sealed record ResultadoComando(long Id, string? Error);
 
 public sealed record RespuestaSubida(LicenciaFirmada Licencia, IReadOnlyList<ComandoRemoto> Comandos);
 
+/// <summary>Respuesta de los datos compartidos: licencia, uids que cambiaron y lo nuevo de las demás porterías.</summary>
+public sealed record RespuestaCompartir(LicenciaFirmada Licencia, IReadOnlyList<CambioUid> Remaps, IReadOnlyList<FilaReplica> Cambios,
+    long Hasta, bool HayMas);
+
 /// <summary>El servidor respondió, pero rechazó la solicitud (puesto desactivado, licencia suspendida, código malo…).</summary>
 public sealed class RechazoServidorException(string message, HttpStatusCode codigo, LicenciaFirmada? licencia = null)
     : Exception(message)
@@ -39,6 +43,13 @@ public interface IServidorRemoto
     /// <summary>Envía un lote de cambios y los resultados de comandos aplicados; devuelve la licencia renovada y comandos nuevos.</summary>
     Task<RespuestaSubida> SubirAsync(string token, IReadOnlyList<CambioSync> cambios, IReadOnlyList<ResultadoComando> aplicados,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Datos compartidos del edificio: sube los registros de este PC y baja los de las demás porterías desde
+    /// <paramref name="desde"/>. Un servidor que no lo conoce responde NotSupportedException o 404.
+    /// </summary>
+    Task<RespuestaCompartir> CompartirAsync(string token, IReadOnlyList<FilaReplica> cambios, long desde, CancellationToken ct = default) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
@@ -87,6 +98,21 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
         var cuerpo = await r.Content.ReadFromJsonAsync<CuerpoSubida>(Json, ct);
         if (cuerpo?.Licencia is null) throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
         return new RespuestaSubida(cuerpo.Licencia, cuerpo.Comandos ?? []);
+    }
+
+    public async Task<RespuestaCompartir> CompartirAsync(string token, IReadOnlyList<FilaReplica> cambios, long desde, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/sync/compartir")
+        {
+            Content = JsonContent.Create(new { cambios, desde }, options: Json),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.TryAddWithoutValidation("X-Stat-Programa", VersionPrograma);
+        using var r = await http.SendAsync(req, ct);
+        await Revisar(r, ct);
+        return await r.Content.ReadFromJsonAsync<RespuestaCompartir>(Json, ct) is { Licencia: not null } cuerpo
+            ? cuerpo with { Remaps = cuerpo.Remaps ?? [], Cambios = cuerpo.Cambios ?? [] }
+            : throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
     }
 
     private sealed record CuerpoSubida(int Recibidos, LicenciaFirmada? Licencia, List<ComandoRemoto>? Comandos);

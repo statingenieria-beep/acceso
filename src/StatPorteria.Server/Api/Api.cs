@@ -192,6 +192,19 @@ public static class Api
             };
         });
 
+        // Datos compartidos: el PC sube sus registros y baja los de las demás porterías del edificio.
+        app.MapPost("/api/sync/compartir", async (SolicitudCompartir s, HttpContext ctx, CompartirService compartir, CancellationToken ct) =>
+        {
+            var (resultado, respuesta, licencia, mensaje) = await compartir.CompartirAsync(TokenPuesto(ctx), s,
+                ctx.Request.Headers["X-Stat-Programa"].ToString(), ct);
+            return resultado switch
+            {
+                ResultadoSubida.Aceptada => Results.Ok(respuesta),
+                ResultadoSubida.LicenciaNoVigente => Results.Json(new { error = mensaje, licencia }, statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.Json(new { error = mensaje }, statusCode: StatusCodes.Status401Unauthorized),
+            };
+        });
+
         panel.MapGet("/edificios/{id:guid}/datos", async (Guid id, SyncService sync, CancellationToken ct) =>
             Results.Ok(await sync.ResumenAsync(id, ct)));
     }

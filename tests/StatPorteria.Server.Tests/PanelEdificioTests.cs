@@ -200,11 +200,12 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
             id = luisa.GetProperty("id").GetInt64(), destinoId = apto.GetProperty("id").GetInt64(), tipo = 1,
             nombre = "Luisa Gómez Díaz", telefono = "3001234567", whatsapp = true,
         })).EnsureSuccessStatusCode();
-        var pendientes = await c.GetFromJsonAsync<JsonElement>("/api/edificio/cambios");
-        Assert.Equal(2, pendientes.GetArrayLength());
-        Assert.All(pendientes.EnumerateArray(), x => Assert.Equal(JsonValueKind.Null, x.GetProperty("aplicado").ValueKind));
+        // Quedan aplicados de una vez en los datos del edificio (la base central).
+        var aplicados = await c.GetFromJsonAsync<JsonElement>("/api/edificio/cambios");
+        Assert.Equal(2, aplicados.GetArrayLength());
+        Assert.All(aplicados.EnumerateArray(), x => Assert.NotEqual(JsonValueKind.Null, x.GetProperty("aplicado").ValueKind));
 
-        // El PC los recibe en su sincronización, los aplica y devuelve el directorio actualizado.
+        // El PC los recibe en su sincronización.
         Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
         // El programa informa su versión; la web deja de mostrar el aviso de actualizar.
         Assert.True((await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo")).GetProperty("recibeCambios").GetBoolean());

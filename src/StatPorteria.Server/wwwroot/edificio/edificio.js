@@ -194,6 +194,11 @@ async function cargarVisitas() {
     const estado = el('div');
     estado.append(el('span', v.dentro ? 'Dentro' : 'Salió', 'etiqueta ' + (v.dentro ? 'verde' : '')));
     estado.append(el('span', v.dentro ? `entró ${cuando(v.ingreso)}` : `${cuando(v.ingreso)} – ${cuando(v.salida)}`));
+    // Portería por la que entró y salió (PC o celular).
+    const porterias = v.porteriaEntrada && v.porteriaSalida && v.porteriaEntrada !== v.porteriaSalida
+      ? `entró por ${v.porteriaEntrada}, salió por ${v.porteriaSalida}`
+      : v.porteriaEntrada ? `por ${v.porteriaEntrada}` : v.porteriaSalida ? `salió por ${v.porteriaSalida}` : '';
+    if (porterias) estado.append(el('span', porterias, 'det'));
     li.append(
       celda(v.visitante + (v.prueba ? ' (prueba)' : ''), [v.cedula, v.placa && 'placa ' + v.placa].filter(Boolean).join(' · ')),
       celda(v.destino, v.visitado ? 'Visita a ' + v.visitado : ''),

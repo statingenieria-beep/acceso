@@ -114,6 +114,7 @@ public static class ApiEdificio
             {
                 v.Id, visitante = v.NombreCompleto, cedula = v.DocumentoEnmascarado, v.Destino, v.Visitado, v.Autorizo, v.Placa,
                 v.Ingreso, v.Salida, v.Dentro, prueba = v.EsPrueba, registro = v.RegistroIngreso, registroSalida = v.RegistroSalida,
+                porteriaEntrada = v.PorteriaIngreso, porteriaSalida = v.PorteriaSalida,
             }));
         });
 
@@ -150,13 +151,13 @@ public static class ApiEdificio
         // ---------- Cambios al directorio (los aplica el PC de portería en su próxima sincronización) ----------
         // En una portería sin PC (en la nube) el cambio se aplica de una vez.
         g.MapPost("/destinos", async (SolicitudDestino s, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
-            Aplicar(nube, ctx, await cw.GuardarDestinoAsync(Actual(ctx), s, ct)));
+            await Aplicar(nube, ctx, await cw.GuardarDestinoAsync(Actual(ctx), s, ct)));
         g.MapPost("/destinos/{id:long}/desactivar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
-            Aplicar(nube, ctx, await cw.DesactivarDestinoAsync(Actual(ctx), id, ct)));
+            await Aplicar(nube, ctx, await cw.DesactivarDestinoAsync(Actual(ctx), id, ct)));
         g.MapPost("/contactos", async (SolicitudContacto s, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
-            Aplicar(nube, ctx, await cw.GuardarContactoAsync(Actual(ctx), s, ct)));
+            await Aplicar(nube, ctx, await cw.GuardarContactoAsync(Actual(ctx), s, ct)));
         g.MapPost("/contactos/{id:long}/desactivar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
-            Aplicar(nube, ctx, await cw.DesactivarContactoAsync(Actual(ctx), id, ct)));
+            await Aplicar(nube, ctx, await cw.DesactivarContactoAsync(Actual(ctx), id, ct)));
         g.MapGet("/cambios", async (CambiosWeb cw, HttpContext ctx, CancellationToken ct) => Results.Ok(await cw.RecientesAsync(Actual(ctx), ct)));
 
         g.MapGet("/reporte", async (int anio, int mes, bool? pruebas, HttpContext ctx, PorteriaVirtual pv, BaseServidor bs, CancellationToken ct) =>
@@ -180,9 +181,9 @@ public static class ApiEdificio
         });
     }
 
-    private static IResult Aplicar(Nube.PorteriasNube nube, HttpContext ctx, long id)
+    private static async Task<IResult> Aplicar(Nube.PorteriasNube nube, HttpContext ctx, long id)
     {
-        nube.SincronizarPuestoLuego(Actual(ctx).PuestoId);
+        await nube.SincronizarPuestoAsync(Actual(ctx).PuestoId, ctx.RequestAborted);
         return Results.Ok(new { id });
     }
 
