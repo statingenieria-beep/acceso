@@ -22,6 +22,11 @@ internal sealed class MainForm : Form
     // Cada 15 segundos: lo que entra por una portería aparece pronto en las demás.
     private readonly System.Windows.Forms.Timer _relojSync = new() { Interval = 15_000 };
     private (string Url, IServidorRemoto Servidor)? _remoto;
+    // Actualización automática: versión nueva ya descargada y verificada, lista para instalar.
+    private readonly ToolStripButton _botonActualizar = new() { Visible = false, ForeColor = Color.White, BackColor = Color.FromArgb(0x15, 0x80, 0x3D) };
+    private (string Version, string Instalador)? _actualizacion;
+    private DateTime _ultimaRevision = DateTime.MinValue;
+    private bool _revisando;
     private readonly Panel _contenido = new() { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
     private readonly Panel _opciones = new() { Dock = DockStyle.Fill, BackColor = Ui.Navy };
     private readonly List<(OpcionMenu Opcion, Control Pagina, Action Refrescar)> _paginas = [];
@@ -168,6 +173,9 @@ internal sealed class MainForm : Form
         MostrarEstadoNube();
         var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Gris };
         status.Items.Add(estadoCopia);
+        _botonActualizar.Font = Ui.Bold;
+        _botonActualizar.Click += (_, _) => InstalarActualizacion(preguntar: true);
+        status.Items.Add(_botonActualizar);
 
         _avisoLicencia.Font = Ui.Bold;
         _contenido.Controls.Add(_avisoLicencia);
@@ -229,6 +237,7 @@ internal sealed class MainForm : Form
             var resultado = await Task.Run(() => _sync.SincronizarAsync(r.Servidor));
             // Llegaron cambios de otras porterías o del panel web: la pantalla abierta vuelve a leer los datos.
             if (resultado.Aplicados > 0 && !IsDisposed) RefrescarVisible(desdeServidor: true);
+            if (resultado.Error is null) _ = RevisarActualizacion(r.Servidor);
         }
         catch (Exception)
         {
@@ -238,6 +247,58 @@ internal sealed class MainForm : Form
         {
             if (!IsDisposed) MostrarEstadoNube();
         }
+    }
+
+    /// <summary>
+    /// Cada 6 horas pregunta al servidor si hay una versión nueva; si la hay, la descarga y verifica en segundo plano y
+    /// muestra el botón para instalarla. De madrugada, con el PC sin uso, se instala sola.
+    /// </summary>
+    private async Task RevisarActualizacion(IServidorRemoto servidor)
+    {
+        if (_actualizacion is not null)
+        {
+            var hora = DateTime.Now.Hour;
+            if (hora is >= 1 and < 5 && Inactividad.Minutos() >= 15) InstalarActualizacion(preguntar: false);
+            return;
+        }
+        if (_revisando || DateTime.UtcNow - _ultimaRevision < TimeSpan.FromHours(6)) return;
+        _revisando = true;
+        _ultimaRevision = DateTime.UtcNow;
+        try
+        {
+            var carpeta = Path.Combine(Path.GetDirectoryName(_db.Path)!, "Actualizaciones");
+            var lista = await Task.Run(() => _sync.PrepararActualizacionAsync(servidor, ServidorHttp.VersionPrograma, carpeta));
+            if (lista is { } a && !IsDisposed)
+            {
+                _actualizacion = a;
+                _botonActualizar.Text = $"  Actualizar a la versión {a.Version}  ";
+                _botonActualizar.Visible = true;
+            }
+        }
+        catch (Exception)
+        {
+            // Nunca interrumpir la portería por la actualización.
+        }
+        finally { _revisando = false; }
+    }
+
+    /// <summary>Cierra el programa y ejecuta el instalador en silencio; al terminar abre la versión nueva.</summary>
+    private void InstalarActualizacion(bool preguntar)
+    {
+        if (_actualizacion is not { } a || !File.Exists(a.Instalador)) return;
+        if (preguntar && !Ui.Confirm(this, $"Se instalará la versión {a.Version}. El programa se cierra y vuelve a abrir solo en un momento; " +
+                                           "los datos no se tocan.\n\n¿Actualizar ahora?", "Actualizar Portería STAT")) return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(a.Instalador,
+                "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            if (preguntar) MessageBox.Show(this, "No se pudo iniciar la actualización: " + ex.Message, "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Application.Exit();
     }
 
     private void MostrarLicencia()

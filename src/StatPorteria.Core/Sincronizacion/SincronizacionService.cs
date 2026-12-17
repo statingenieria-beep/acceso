@@ -304,6 +304,58 @@ public sealed class SincronizacionService(BaseDeDatos db)
         tx.Commit();
     }
 
+    // ---------- Actualización automática del programa ----------
+
+    /// <summary>Texto que firma el servidor para una versión (igual que en el servidor).</summary>
+    public static string TextoActualizacion(string version, string sha256) => $"porteria-stat|{version}|{sha256}";
+
+    /// <summary>
+    /// Si el servidor tiene una versión más nueva que <paramref name="versionActual"/>, la descarga a
+    /// <paramref name="carpeta"/> y comprueba que la versión y la huella estén firmadas por el servidor con el que se
+    /// activó este PC. Devuelve la versión y la ruta del instalador listo, o null si no hay nada nuevo.
+    /// No lanza por fallas de red ni por un servidor anterior.
+    /// </summary>
+    public async Task<(string Version, string Instalador)?> PrepararActualizacionAsync(IServidorRemoto servidor, string versionActual,
+        string carpeta, CancellationToken ct = default)
+    {
+        try
+        {
+            var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
+            var pem = Ajuste("clave_publica");
+            if (token is null || pem is null) return null;
+            var info = await servidor.ActualizacionAsync(token, ct);
+            if (info.Version is not { } v || info.Sha256 is not { Length: 64 } sha || info.Firma is null) return null;
+            if (!Version.TryParse(v, out var nueva) || !Version.TryParse(versionActual, out var actual) || nueva <= actual) return null;
+            if (!VerificadorLicencia.Verificar(pem, TextoActualizacion(v, sha), info.Firma)) return null;
+
+            Directory.CreateDirectory(carpeta);
+            var destino = Path.Combine(carpeta, $"Instalar-Porteria-STAT-{nueva}.exe");
+            if (!File.Exists(destino) || !HuellaCorrecta(destino, sha))
+            {
+                // Las versiones viejas descargadas ya no sirven.
+                foreach (var viejo in Directory.GetFiles(carpeta, "Instalar-Porteria-STAT-*.exe"))
+                    try { File.Delete(viejo); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                var temporal = destino + ".parcial";
+                await servidor.DescargarActualizacionAsync(token, temporal, ct);
+                if (!HuellaCorrecta(temporal, sha)) { File.Delete(temporal); return null; }
+                File.Move(temporal, destino, overwrite: true);
+            }
+            return (v, destino);
+        }
+        catch (Exception e) when (e is NotSupportedException or RechazoServidorException or HttpRequestException or TaskCanceledException
+                                      or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException
+                                      or System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool HuellaCorrecta(string archivo, string sha256)
+    {
+        using var f = File.OpenRead(archivo);
+        return string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(f)), sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---------- Edificio al que pertenecen los datos de este PC ----------
 
     /// <summary>Lo que responde el servidor cuando el código es de otro edificio que el de los datos del PC.</summary>
