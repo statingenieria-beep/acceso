@@ -14,7 +14,7 @@ Es la reconstrucción desde cero de la versión 0.11 entregada como piloto.
 | 3 | Correspondencia: recepción, avisos manuales, entrega | Hecha |
 | 4 | Reporte mensual en Excel, copias cifradas (automática diaria y con contraseña) y restaurar | Hecha |
 | 5 | Usuarios con inicio de sesión y roles (administrador y vigilante), registro de actividad | Hecha |
-| 6 | Aviso de datos personales, licencia e instalador | Pendiente |
+| 6 | Aviso de datos personales e instalador (licencias: ver abajo) | Pendiente |
 
 ## Servidor (nube en el NAS)
 
@@ -58,6 +58,17 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
   envía su versión (`X-Stat-Programa`), el servidor la guarda por puesto y el panel avisa si hay que actualizar.
 - Al aplicar cambios, el programa refresca la pantalla abierta (destinos en Visitantes y Correspondencia, Directorio).
   La barra inferior muestra la versión del programa.
+
+### Licencias en el programa (programa 1.3.0 + servidor 1.4.0)
+
+- `ControlLicencia` (núcleo) decide si se puede registrar. Sin activar: prueba de 30 días. Activado: la licencia
+  firmada por el servidor (ECDSA) da el vencimiento, el estado y hasta cuándo vale sin conexión (15 días).
+- Aviso 15 días antes de vencer. Vencida, suspendida o sin conexión: 7 días de gracia con aviso rojo y luego
+  **modo consulta** (decisión de STAT): no se registran ingresos ni paquetes nuevos; sí se puede ver, dar salidas,
+  avisar y entregar paquetes, y sacar copias y reportes. `PoliticaVencida` también admite bloqueo o solo avisos.
+- Atrasar el reloj del PC no da días extra: se usa la hora más alta ya vista (`license_state`, que no se borra al
+  desvincular). El aviso se muestra arriba de todas las pantallas del programa.
+- Panel de STAT: pestaña **Vencimientos** con todas las licencias ordenadas por fecha, contadores y "Renovar 1 año".
 
 ## Tecnología
 

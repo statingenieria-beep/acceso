@@ -51,6 +51,7 @@ async function mostrarPanel(yo) {
   $('vista-configurar').hidden = true;
   $('vista-panel').hidden = false;
   await cargarEdificios();
+  await cargarVencimientos();
 }
 
 async function cargarEdificios() {
@@ -102,7 +103,8 @@ async function cargarLicencias() {
     tr.append(el('td', estado, 'estado-' + estado), el('td', l.vence), el('td', `${l.puestosActivos} de ${l.puestos}`), el('td', l.nota || ''));
     const acciones = el('td');
     acciones.append(
-      boton('Renovar o ampliar', async () => {
+      boton('Renovar 1 año', async () => { if (await renovarUnAnio(l, hoy)) await cargarLicencias(); }),
+      boton('Cambiar fecha o puestos', async () => {
         const vence = prompt('Nueva fecha de vencimiento (AAAA-MM-DD):', l.vence);
         if (!vence) return;
         const n = Number(prompt('Número de puestos:', String(l.puestos)));
@@ -112,7 +114,7 @@ async function cargarLicencias() {
       }),
       l.estado === 'activa'
         ? boton('Suspender', async () => {
-            if (!confirm('¿Suspender esta licencia? El programa de portería dejará de funcionar al renovarla.')) return;
+            if (!confirm('¿Suspender esta licencia? El programa de portería tendrá 7 días de gracia y luego pasará a modo consulta.')) return;
             await api('POST', `/api/licencias/${l.id}/suspender`); await cargarLicencias();
           })
         : boton('Reactivar', async () => { await api('POST', `/api/licencias/${l.id}/reactivar`); await cargarLicencias(); }),
@@ -152,6 +154,59 @@ async function cargarLicencias() {
 function mostrarCodigo(codigo) {
   $('codigo-valor').textContent = codigo;
   $('codigo-nuevo').hidden = false;
+}
+
+/** Días entre dos fechas AAAA-MM-DD. */
+function diasEntre(desde, hasta) {
+  return Math.round((Date.parse(hasta + 'T00:00:00Z') - Date.parse(desde + 'T00:00:00Z')) / 86400000);
+}
+
+/** Un año más desde el vencimiento (o desde hoy si ya venció). */
+function masUnAnio(vence, hoy) {
+  const base = new Date((vence < hoy ? hoy : vence) + 'T00:00:00Z');
+  base.setUTCFullYear(base.getUTCFullYear() + 1);
+  return base.toISOString().slice(0, 10);
+}
+
+async function renovarUnAnio(l, hoy) {
+  const nueva = masUnAnio(l.vence, hoy);
+  if (!confirm(`¿Renovar la licencia hasta el ${nueva}? El PC de portería recibe la renovación en su siguiente conexión.`)) return false;
+  await api('PUT', `/api/licencias/${l.id}`, { puestos: l.puestos, vence: nueva, nota: l.nota });
+  return true;
+}
+
+async function cargarVencimientos() {
+  const { hoy, licencias } = await api('GET', '/api/licencias');
+  const tbody = $('tabla-vencimientos');
+  tbody.replaceChildren();
+  let vencidas = 0, proximas = 0, aldia = 0;
+  for (const l of licencias) {
+    const dias = diasEntre(hoy, l.vence);
+    let estado, clase;
+    if (l.estado !== 'activa') { estado = 'Suspendida'; clase = 'estado-suspendida'; vencidas++; }
+    else if (dias < 0) { estado = `Vencida hace ${-dias} día(s)`; clase = 'estado-vencida'; vencidas++; }
+    else if (dias <= 30) { estado = dias === 0 ? 'Vence hoy' : `Vence en ${dias} día(s)`; clase = 'estado-proxima'; proximas++; }
+    else { estado = 'Al día'; clase = 'estado-activa'; aldia++; }
+    const tr = el('tr');
+    const acciones = el('td');
+    acciones.append(
+      boton('Renovar 1 año', async () => { if (await renovarUnAnio(l, hoy)) await cargarVencimientos(); }),
+      boton('Ver edificio', async () => {
+        document.querySelector('[data-pestana=edificios]').click();
+        const edificios = await api('GET', '/api/edificios');
+        const e = edificios.find((x) => x.id === l.edificioId);
+        if (e) await elegirEdificio(e);
+      }));
+    tr.append(el('td', l.edificio), el('td', estado, clase), el('td', l.vence), el('td', `${l.puestosActivos} de ${l.puestos}`),
+      el('td', l.ultimoContacto ? fecha(l.ultimoContacto) : 'Nunca'), acciones);
+    tbody.append(tr);
+  }
+  if (licencias.length === 0) {
+    const tr = el('tr'); const td = el('td', 'Todavía no hay licencias.', 'vacio'); td.colSpan = 6; tr.append(td); tbody.append(tr);
+  }
+  $('v-vencidas').textContent = vencidas;
+  $('v-proximas').textContent = proximas;
+  $('v-aldia').textContent = aldia;
 }
 
 async function cargarActividad() {
@@ -202,9 +257,11 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const b of document.querySelectorAll('[data-pestana]')) {
     b.addEventListener('click', () => intentar(async () => {
       for (const o of document.querySelectorAll('[data-pestana]')) o.classList.toggle('activa', o === b);
+      $('p-vencimientos').hidden = b.dataset.pestana !== 'vencimientos';
       $('p-edificios').hidden = b.dataset.pestana !== 'edificios';
       $('p-actividad').hidden = b.dataset.pestana !== 'actividad';
       if (b.dataset.pestana === 'actividad') await cargarActividad();
+      if (b.dataset.pestana === 'vencimientos') await cargarVencimientos();
     }));
   }
 

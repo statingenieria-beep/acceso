@@ -1,3 +1,4 @@
+using StatPorteria.Core.Licencias;
 using StatPorteria.Core.Datos;
 using StatPorteria.Core.Respaldo;
 using StatPorteria.Core.Sincronizacion;
@@ -11,6 +12,13 @@ internal sealed class MainForm : Form
     private readonly BaseDeDatos _db;
     private readonly SincronizacionService _sync;
     private readonly ToolStripStatusLabel _estadoNube = new() { ForeColor = Ui.Gris };
+
+    // Aviso de licencia arriba del contenido (prueba, por vencer, gracia o modo consulta).
+    private readonly Label _avisoLicencia = new()
+    {
+        Dock = DockStyle.Top, Height = 46, Visible = false, AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(16, 0, 16, 0),
+    };
     private readonly System.Windows.Forms.Timer _relojSync = new() { Interval = 60_000 };
     private (string Url, IServidorRemoto Servidor)? _remoto;
     private readonly Panel _contenido = new() { Dock = DockStyle.Fill, BackColor = Ui.Fondo };
@@ -156,6 +164,8 @@ internal sealed class MainForm : Form
         var estadoCopia = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ui.Gris };
         status.Items.Add(estadoCopia);
 
+        _avisoLicencia.Font = Ui.Bold;
+        _contenido.Controls.Add(_avisoLicencia);
         Controls.Add(_contenido);
         Controls.Add(menu);
         Controls.Add(status);
@@ -225,6 +235,19 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void MostrarLicencia()
+    {
+        var s = new ControlLicencia(_db).Evaluar();
+        _avisoLicencia.Visible = s.Nivel != NivelAviso.Ninguno;
+        _avisoLicencia.Text = s.Mensaje ?? "";
+        (_avisoLicencia.BackColor, _avisoLicencia.ForeColor) = s.Nivel switch
+        {
+            NivelAviso.Grave => (Color.FromArgb(0xFD, 0xE2, 0xE2), Color.FromArgb(0xA1, 0x1A, 0x1A)),
+            NivelAviso.Advertencia => (Color.FromArgb(0xFD, 0xEF, 0xD9), Color.FromArgb(0x8A, 0x4B, 0x08)),
+            _ => (Ui.Seleccion, Ui.Navy),
+        };
+    }
+
     private void RefrescarVisible()
     {
         foreach (var (_, pagina, refrescar) in _paginas)
@@ -242,6 +265,7 @@ internal sealed class MainForm : Form
                 : "Servidor: todo enviado" + (e.UltimaSync is { } u ? $" · {u.ToLocalTime():HH:mm}" : "");
             _estadoNube.Text += " · v" + ServidorHttp.VersionPrograma;
             _estadoNube.ForeColor = e.Activado && e.UltimoError is not null ? Ui.Ambar : Ui.Gris;
+            MostrarLicencia();
         }
         catch (Exception)
         {

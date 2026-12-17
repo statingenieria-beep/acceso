@@ -1,3 +1,4 @@
+using StatPorteria.Core.Licencias;
 using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
@@ -38,6 +39,7 @@ public sealed class VisitasService
 
     public Visita RegistrarIngreso(NuevoIngreso n)
     {
+        new ControlLicencia(_db).ExigirRegistro();
         var doc = ReglasVisita.Documento(n.Documento);
         var nombres = ReglasVisita.Nombres(n.Nombres, "los nombres del visitante", required: true);
         var apellidos = ReglasVisita.Nombres(n.Apellidos, "los apellidos del visitante", required: false);
@@ -128,6 +130,7 @@ public sealed class VisitasService
 
     public Visita RegistrarSalida(long visitId)
     {
+        new ControlLicencia(_db).ExigirOperacion();
         using var c = _db.Abrir();
         var n = Sql.Exec(c, null, "UPDATE visits SET exited_at = $now, exited_by = $u WHERE id = $id AND exited_at IS NULL",
             ("$now", DateTime.UtcNow.ToString("O")), ("$u", _usuario.Id), ("$id", visitId));

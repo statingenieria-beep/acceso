@@ -1,3 +1,4 @@
+using StatPorteria.Core.Licencias;
 using Microsoft.Data.Sqlite;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Datos;
@@ -22,6 +23,7 @@ public sealed class CorrespondenciaService(BaseDeDatos db, Usuario usuario)
 
     public Envio Recibir(NuevaCorrespondencia n)
     {
+        new ControlLicencia(db).ExigirRegistro();
         var remitente = Texto(n.Remitente, "el remitente o transportadora", MaxRemitente, required: false);
         var descripcion = Texto(n.Descripcion, "la descripción de la correspondencia", MaxDescripcion, required: true);
         var guia = Texto(n.Guia, "el número de guía", MaxGuia, required: false);
@@ -60,6 +62,7 @@ public sealed class CorrespondenciaService(BaseDeDatos db, Usuario usuario)
     /// <summary>Registra que portería envió el aviso manualmente. No cambia el estado de entrega.</summary>
     public Envio ConfirmarAviso(long envioId, CanalAviso canal)
     {
+        new ControlLicencia(db).ExigirOperacion();
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var (_, contacto) = PrepararAviso(c, tx, envioId, canal);
@@ -88,6 +91,7 @@ public sealed class CorrespondenciaService(BaseDeDatos db, Usuario usuario)
 
     public Envio Entregar(long envioId, string? recibe)
     {
+        new ControlLicencia(db).ExigirOperacion();
         var nombre = Texto(recibe, "el nombre de quien recibe", MaxRecibe, required: true);
         if (!nombre.Any(char.IsLetter))
             throw new ValidationException("Escribe el nombre de quien recibe.");

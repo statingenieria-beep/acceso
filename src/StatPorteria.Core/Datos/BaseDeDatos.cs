@@ -234,6 +234,9 @@ public sealed class BaseDeDatos
             at        TEXT    NOT NULL
         );
         """,
+
+        // 8: estado de la licencia que no se borra al desvincular el PC (inicio de la prueba, reloj más alto visto).
+        "CREATE TABLE license_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     ];
 
     public static int VersionEsquema => Migraciones.Length;

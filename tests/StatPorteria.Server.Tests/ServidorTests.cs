@@ -30,6 +30,25 @@ public sealed class ServidorTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Resumen_de_licencias_ordena_por_vencimiento()
+    {
+        var (op, edificio, creada) = await EdificioConLicenciaAsync();
+        var pronto = DateTime.UtcNow.AddDays(10).ToString("yyyy-MM-dd");
+        (await op.PutAsJsonAsync($"/api/licencias/{creada.Licencia.Id}", new { puestos = 2, vence = pronto })).EnsureSuccessStatusCode();
+        var (_, _, otra) = await EdificioConLicenciaAsync();
+
+        var r = await op.GetFromJsonAsync<JsonElement>("/api/licencias");
+        Assert.Equal(JsonValueKind.String, r.GetProperty("hoy").ValueKind);
+        var ids = r.GetProperty("licencias").EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).ToList();
+        Assert.True(ids.IndexOf(creada.Licencia.Id) < ids.IndexOf(otra.Licencia.Id));
+        var mia = r.GetProperty("licencias").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == creada.Licencia.Id);
+        Assert.Equal(edificio, mia.GetProperty("edificioId").GetGuid());
+        Assert.Equal(pronto, mia.GetProperty("vence").GetString());
+        Assert.Equal(2, mia.GetProperty("puestos").GetInt32());
+        Assert.StartsWith("Torre", mia.GetProperty("edificio").GetString());
+    }
+
+    [Fact]
     public async Task Salud_responde()
     {
         var r = await f.Cliente().GetFromJsonAsync<JsonElement>("/salud");

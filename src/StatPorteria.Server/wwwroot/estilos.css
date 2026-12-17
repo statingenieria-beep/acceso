@@ -41,3 +41,8 @@ th { color: var(--gris); font-size: 13px; background: var(--fondo); }
 .aviso code { font-size: 20px; letter-spacing: 1px; color: var(--verde); }
 .estado-activa { color: var(--verde); font-weight: 600; }
 .estado-suspendida, .estado-vencida { color: var(--rojo); font-weight: 600; }
+.estado-proxima { color: #8A4B08; font-weight: 600; }
+.resumen-lic { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.resumen-lic > div { background: var(--fondo); border-radius: 10px; padding: 10px 14px; }
+.resumen-lic strong { display: block; font-size: 26px; color: var(--navy); }
+.resumen-lic span { color: var(--gris); font-size: 13px; }
