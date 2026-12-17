@@ -52,6 +52,7 @@ async function mostrarPanel(yo) {
   $('vista-panel').hidden = false;
   await cargarEdificios();
   await cargarVencimientos();
+  await cargarCuentas();
 }
 
 async function cargarEdificios() {
@@ -209,6 +210,37 @@ async function cargarVencimientos() {
   $('v-aldia').textContent = aldia;
 }
 
+const nombresEstado = { pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada' };
+const clasesEstado = { pendiente: 'estado-proxima', aprobada: 'estado-activa', rechazada: 'estado-suspendida' };
+
+async function cargarCuentas() {
+  const cuentas = await api('GET', '/api/cuentas');
+  const pendientes = cuentas.filter((c) => c.estado === 'pendiente').length;
+  $('n-pendientes').textContent = pendientes;
+  $('n-pendientes').hidden = pendientes === 0;
+  const tbody = $('tabla-cuentas');
+  if (!tbody) return;
+  tbody.replaceChildren();
+  for (const c of cuentas) {
+    const tr = el('tr');
+    const acciones = el('td');
+    if (c.estado !== 'aprobada') acciones.append(boton('Aprobar', async () => {
+      if (!confirm(`¿Aprobar la cuenta de ${c.nombre} (${c.correo})? Podrá crear edificios con prueba de 30 días.`)) return;
+      await api('POST', `/api/cuentas/${c.id}/aprobar`); await cargarCuentas();
+    }));
+    if (c.estado !== 'rechazada') acciones.append(boton('Rechazar', async () => {
+      if (!confirm(`¿Rechazar la cuenta de ${c.nombre}? Ya no podrá entrar. Sus edificios y licencias no se tocan.`)) return;
+      await api('POST', `/api/cuentas/${c.id}/rechazar`); await cargarCuentas();
+    }));
+    tr.append(el('td', fecha(c.creada)), el('td', c.nombre), el('td', c.correo), el('td', c.telefono || ''), el('td', c.empresa || ''),
+      el('td', String(c.edificios)), el('td', nombresEstado[c.estado] || c.estado, clasesEstado[c.estado]), acciones);
+    tbody.append(tr);
+  }
+  if (cuentas.length === 0) {
+    const tr = el('tr'); const td = el('td', 'Nadie se ha registrado todavía.', 'vacio'); td.colSpan = 8; tr.append(td); tbody.append(tr);
+  }
+}
+
 async function cargarActividad() {
   const tbody = $('tabla-actividad');
   tbody.replaceChildren();
@@ -260,6 +292,8 @@ document.addEventListener('DOMContentLoaded', () => {
       $('p-vencimientos').hidden = b.dataset.pestana !== 'vencimientos';
       $('p-edificios').hidden = b.dataset.pestana !== 'edificios';
       $('p-actividad').hidden = b.dataset.pestana !== 'actividad';
+      $('p-cuentas').hidden = b.dataset.pestana !== 'cuentas';
+      if (b.dataset.pestana === 'cuentas') await cargarCuentas();
       if (b.dataset.pestana === 'actividad') await cargarActividad();
       if (b.dataset.pestana === 'vencimientos') await cargarVencimientos();
     }));

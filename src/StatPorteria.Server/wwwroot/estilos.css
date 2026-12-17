@@ -46,3 +46,4 @@ th { color: var(--gris); font-size: 13px; background: var(--fondo); }
 .resumen-lic > div { background: var(--fondo); border-radius: 10px; padding: 10px 14px; }
 .resumen-lic strong { display: block; font-size: 26px; color: var(--navy); }
 .resumen-lic span { color: var(--gris); font-size: 13px; }
+.globo{display:inline-block;min-width:18px;padding:0 6px;border-radius:999px;background:#c0392b;color:#fff;font-size:12px;line-height:18px;text-align:center;margin-left:4px}

@@ -152,6 +152,33 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
             PRIMARY KEY (token_hash, puesto_id)
         );
         """,
+
+        // 7: cuentas de clientes que se registran solos en la web. STAT aprueba cada cuenta una vez; después sus
+        // edificios reciben una licencia de prueba automática. El nombre del edificio es único por cuenta.
+        """
+        CREATE TABLE cuentas (
+            id              uuid PRIMARY KEY,
+            correo          text NOT NULL,
+            nombre          text NOT NULL,
+            telefono        text,
+            empresa         text,
+            pass_hash       text NOT NULL,
+            estado          text NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+            intentos        int  NOT NULL DEFAULT 0,
+            bloqueado_hasta timestamptz,
+            creada          timestamptz NOT NULL DEFAULT now(),
+            revisada        timestamptz
+        );
+        CREATE UNIQUE INDEX ux_cuentas_correo ON cuentas (lower(correo));
+        CREATE TABLE sesiones_cuenta (
+            token_hash bytea PRIMARY KEY,
+            cuenta_id  uuid NOT NULL REFERENCES cuentas(id) ON DELETE CASCADE,
+            expira     timestamptz NOT NULL
+        );
+        ALTER TABLE edificios ADD COLUMN cuenta_id uuid REFERENCES cuentas(id);
+        DROP INDEX ux_edificios_nombre;
+        CREATE UNIQUE INDEX ux_edificios_nombre ON edificios (coalesce(cuenta_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(nombre)) WHERE activo;
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

@@ -31,6 +31,7 @@ jobs:
           path: publish/
 
   servidor:
+    needs: build
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -58,8 +59,15 @@ jobs:
           STAT_TEST_PG: Host=localhost;Username=stat;Password=stat-pruebas;Database=postgres
         run: dotnet test tests/StatPorteria.Server.Tests -c Release
 
+      - name: Programa de portería para descargar desde la web
+        uses: actions/download-artifact@v5
+        with:
+          name: STAT-Porteria-win-x64
+          path: programa
+
       - name: Imagen Docker para el NAS
         run: |
+          cp "programa/STAT Porteria.exe" descargas/STAT-Porteria.exe
           docker build -f src/StatPorteria.Server/Dockerfile -t stat-porteria-servidor:latest .
           mkdir -p imagen
           docker save stat-porteria-servidor:latest -o imagen/stat-porteria-servidor.tar

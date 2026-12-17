@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/estilos.css">
 <link rel="stylesheet" href="edificio.css">
 <script src="edificio.js" defer></script>
+<script src="cuenta.js" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -22,15 +23,74 @@
 <main>
   <section id="vista-login" class="tarjeta login" hidden>
     <h1>Mi edificio</h1>
-    <p class="gris">Entra con tu usuario y contraseña de administrador del programa de portería.</p>
+    <p class="gris">Administrador del edificio: entra con tu usuario del programa de portería. Si tienes una cuenta de cliente, entra con tu correo.</p>
     <form id="form-login">
-      <label for="l-usuario">Usuario</label>
-      <input id="l-usuario" autocomplete="username" required maxlength="60">
+      <label for="l-usuario">Usuario o correo</label>
+      <input id="l-usuario" autocomplete="username" required maxlength="160">
       <label for="l-clave">Contraseña</label>
       <input id="l-clave" type="password" autocomplete="current-password" required maxlength="200">
       <button type="submit">Entrar</button>
       <p class="error" id="l-error" role="alert"></p>
     </form>
+    <p class="separado">¿Vas a usar Portería STAT en tus edificios? <button type="button" id="ir-registro" class="enlace">Crear una cuenta</button></p>
+  </section>
+
+  <section id="vista-registro" class="tarjeta login" hidden>
+    <h1>Crear cuenta</h1>
+    <p class="gris">Para administradoras, constructoras y dueños de edificios. STAT revisa tu cuenta y, una vez aprobada, cada edificio que crees tiene 30 días de prueba.</p>
+    <form id="form-registro">
+      <label for="r-nombre">Tu nombre completo</label>
+      <input id="r-nombre" autocomplete="name" required maxlength="80">
+      <label for="r-correo">Correo</label>
+      <input id="r-correo" type="email" autocomplete="email" required maxlength="160">
+      <label for="r-telefono">Teléfono o celular</label>
+      <input id="r-telefono" type="tel" autocomplete="tel" maxlength="30" inputmode="tel">
+      <label for="r-empresa">Empresa o administradora (opcional)</label>
+      <input id="r-empresa" autocomplete="organization" maxlength="120">
+      <label for="r-clave">Contraseña (mínimo 8 caracteres)</label>
+      <input id="r-clave" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
+      <label for="r-repetir">Repite la contraseña</label>
+      <input id="r-repetir" type="password" autocomplete="new-password" required maxlength="128">
+      <label class="check"><input id="r-datos" type="checkbox" required> Autorizo a STAT S.A.S. a usar estos datos para crear y administrar mi cuenta (Ley 1581 de 2012).</label>
+      <button type="submit">Crear cuenta</button>
+      <p class="error" id="r-error" role="alert"></p>
+    </form>
+    <p class="separado">¿Ya tienes cuenta? <button type="button" id="ir-login" class="enlace">Entrar</button></p>
+  </section>
+
+  <section id="vista-cuenta" hidden>
+    <div id="cta-pendiente" class="tarjeta" hidden>
+      <h2>Tu cuenta está en revisión</h2>
+      <p>Gracias por registrarte. STAT revisa cada cuenta nueva y te contactará pronto. Cuando esté aprobada, entra de nuevo aquí para crear tus edificios y descargar el programa.</p>
+    </div>
+
+    <div id="cta-aprobada" hidden>
+      <div class="tarjeta pasos">
+        <h2>Cómo empezar</h2>
+        <ol>
+          <li>Crea tu edificio abajo. Recibes un <strong>código de activación</strong> y 30 días de prueba.</li>
+          <li>Descarga el programa e instálalo en el PC de la portería. <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar programa</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
+          <li>En el programa, abre <strong>Servidor y nube</strong> y escribe la dirección <code id="cta-url"></code> y el código de activación.</li>
+          <li>Para ver los datos del edificio aquí, entra con el usuario administrador que creaste en el programa.</li>
+        </ol>
+      </div>
+
+      <div id="cta-codigo" class="aviso" role="status" hidden>
+        <strong>Código de activación de <span id="cta-codigo-edificio"></span>:</strong> <code id="cta-codigo-valor"></code>
+        <p>Cópialo ahora: por seguridad no se vuelve a mostrar. Si lo pierdes, pide uno nuevo.</p>
+      </div>
+
+      <div class="tarjeta">
+        <h2>Mis edificios</h2>
+        <ul id="cta-edificios" class="filas"></ul>
+        <form id="form-cta-edificio" class="fila">
+          <label>Nombre del edificio <input id="ce-nombre" required maxlength="120" placeholder="Ej.: Edificio Los Robles"></label>
+          <label>Dirección (opcional) <input id="ce-direccion" maxlength="160"></label>
+          <button type="submit">Agregar edificio</button>
+        </form>
+        <p class="error" id="cta-error" role="alert"></p>
+      </div>
+    </div>
   </section>
 
   <section id="vista-panel" hidden>

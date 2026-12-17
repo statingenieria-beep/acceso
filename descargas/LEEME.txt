@@ -1,0 +1,2 @@
+Aquí la compilación (GitHub Actions) deja el programa de portería antes de armar la imagen del servidor,
+para que los clientes lo descarguen desde la web. No se sube al repositorio.
