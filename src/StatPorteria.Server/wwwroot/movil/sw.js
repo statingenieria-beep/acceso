@@ -1,6 +1,6 @@
 'use strict';
 // Guarda la app (pantallas, estilos e íconos) para que abra rápido. Los datos siempre se piden al servidor.
-const VERSION = 'porteria-movil-1';
+const VERSION = 'porteria-movil-2';
 const ARCHIVOS = ['/movil/', '/movil/movil.css', '/movil/movil.js', '/movil/icono-192.png', '/marca/icono-oscuro.svg', '/marca/michroma.woff2'];
 
 self.addEventListener('install', (e) => {
@@ -22,5 +22,5 @@ self.addEventListener('fetch', (e) => {
       if (r.ok && ARCHIVOS.includes(url.pathname)) { const copia = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copia)); }
       return r;
     })
-    .catch(() => caches.match(e.request).then((r) => r || caches.match('/movil/'))));
+    .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('/movil/'))));
 });
