@@ -89,10 +89,14 @@ public sealed class MovilTests(ServidorFixture f)
 
         // Visitante con foto.
         var foto = "data:image/jpeg;base64," + Convert.ToBase64String([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 0xFF, 0xD9]);
+        // Ley 1581: sin la autorización del visitante no se registra; el aviso trae el nombre del edificio.
+        Assert.Contains("aviso de privacidad", await ErrorAsync(await cel.PostAsJsonAsync("/api/movil/p/visitas",
+            new { nombres = "Pedro", placeId, contactId, autorizoVisitado = true })));
+        Assert.Contains("Movil ", (await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/privacidad")).GetProperty("texto").GetString());
         var v = await OkAsync(await cel.PostAsJsonAsync("/api/movil/p/visitas", new
         {
             documento = "1.098.765.432", nombres = "Pedro", apellidos = "Gómez", placeId, contactId, autorizoVisitado = true,
-            conVehiculo = true, placa = "XYZ987", foto,
+            conVehiculo = true, placa = "XYZ987", foto, aceptoDatos = true,
         }));
         var ced = await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/cedula?doc=1098765432");
         Assert.Equal("Pedro", ced.GetProperty("nombres").GetString());

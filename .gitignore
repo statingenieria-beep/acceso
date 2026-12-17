@@ -485,3 +485,4 @@ $RECYCLE.BIN/
 
 # Programa que se empaca en la imagen del servidor (lo pone la compilación)
 descargas/*.exe
+instalador/salida/

@@ -62,3 +62,7 @@ dialog .botones { display: flex; justify-content: flex-end; gap: 10px; margin-to
 .canales a.correo { background: var(--azul); }
 .sello { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 28px 0 0; color: var(--gris); font-size: 12px; }
 .sello img { height: 24px; }
+
+/* Ley 1581 */
+button.enlace { background: none; border: 0; color: var(--azul, #0050fd); padding: 0 0 8px; font-size: .9rem; text-decoration: underline; text-align: left; width: auto; }
+.aviso-texto { white-space: pre-line; font-size: .92rem; line-height: 1.45; max-height: 60vh; overflow: auto; }

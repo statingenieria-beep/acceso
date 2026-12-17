@@ -72,6 +72,7 @@ async function mostrarPanel() {
   $('vista-cuenta').hidden = true;
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
+  $('enlace-aviso').href = '/privacidad/aviso.html?edificio=' + encodeURIComponent(yo.edificio);
   // Entró desde su cuenta de cliente: puede volver a ella.
   $('ir-cuenta').hidden = !yo.desdeCuenta;
   pintarYo(yo);

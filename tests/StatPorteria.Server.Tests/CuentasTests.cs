@@ -102,7 +102,7 @@ public sealed class CuentasTests(ServidorFixture f)
         (await op.PostAsync($"/api/cuentas/{await IdCuentaAsync(op, correo)}/aprobar", null)).EnsureSuccessStatusCode();
 
         var carpeta = Path.Combine(AppContext.BaseDirectory, "descargas");
-        var archivo = Path.Combine(carpeta, "STAT-Porteria.exe");
+        var archivo = Path.Combine(carpeta, Cuentas.ApiCuentas.ArchivoPrograma);
         if (File.Exists(archivo)) File.Delete(archivo);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/cuenta/descargar")).StatusCode);
         Assert.False((await c.GetFromJsonAsync<JsonElement>("/api/cuenta/yo")).GetProperty("programaDisponible").GetBoolean());
@@ -114,7 +114,7 @@ public sealed class CuentasTests(ServidorFixture f)
             var r = await c.GetAsync("/api/cuenta/descargar");
             r.EnsureSuccessStatusCode();
             Assert.Equal([0x4D, 0x5A, 1, 2, 3], await r.Content.ReadAsByteArrayAsync());
-            Assert.Equal("STAT Porteria.exe", r.Content.Headers.ContentDisposition?.FileNameStar ?? r.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+            Assert.Equal(Cuentas.ApiCuentas.NombreDescarga, r.Content.Headers.ContentDisposition?.FileNameStar ?? r.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
             Assert.Equal(HttpStatusCode.Unauthorized, (await f.Cliente().GetAsync("/api/cuenta/descargar")).StatusCode);
         }
         finally { File.Delete(archivo); }

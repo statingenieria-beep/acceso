@@ -37,7 +37,7 @@ public class ReportesRespaldoTests : IDisposable
     public void Dispose() => _t.Dispose();
 
     private Visita Visita(bool prueba = false, string doc = "1020304050") => _vis.RegistrarIngreso(new NuevoIngreso
-    {
+    { AceptoDatos = true,
         Documento = doc, Nombres = "Carlos", Apellidos = "Rojas", PlaceId = _apto.Id, ContactId = _ana.Id,
         AutorizoVisitado = true, FotoJpg = Jpg, EsPrueba = prueba,
     });

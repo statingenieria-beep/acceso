@@ -71,6 +71,7 @@ public sealed class ServidorTests(ServidorFixture f)
         Assert.Equal(HttpStatusCode.OK, salud.StatusCode);
         Assert.True(salud.Headers.Contains("Strict-Transport-Security"));
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/edificio/")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/privacidad/")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/estilos.css")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/licencia/clave-publica")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificio/yo")).StatusCode);
@@ -90,6 +91,8 @@ public sealed class ServidorTests(ServidorFixture f)
     [InlineData("/")]
     [InlineData("/edificio/")]
     [InlineData("/movil/")]
+    [InlineData("/privacidad/")]
+    [InlineData("/privacidad/aviso.html")]
     public async Task Las_paginas_piden_estilos_y_scripts_de_esta_version(string pagina)
     {
         // Así el navegador no se queda con archivos de una versión anterior después de actualizar el NAS.

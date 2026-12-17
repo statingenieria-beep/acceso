@@ -15,7 +15,8 @@ public sealed record SolicitudClaveTemporal(string? Clave);
 public static class ApiCuentas
 {
     private const string Clave = "stat.cuenta";
-    public const string ArchivoPrograma = "STAT-Porteria.exe";
+    public const string ArchivoPrograma = "Instalar-Porteria-STAT.exe";
+    public const string NombreDescarga = "Instalar Porteria STAT.exe";
 
     private static Cuenta Actual(HttpContext ctx) => (Cuenta)ctx.Items[Clave]!;
 
@@ -123,7 +124,7 @@ public static class ApiCuentas
             if (Actual(ctx).Estado != "aprobada")
                 return Results.Json(new { error = "Tu cuenta aún está en revisión." }, statusCode: StatusCodes.Status403Forbidden);
             return RutaPrograma(config) is { } ruta
-                ? Results.File(ruta, "application/vnd.microsoft.portable-executable", "STAT Porteria.exe", enableRangeProcessing: true)
+                ? Results.File(ruta, "application/vnd.microsoft.portable-executable", NombreDescarga, enableRangeProcessing: true)
                 : Results.Json(new { error = "El programa aún no está disponible para descargar. Comunícate con STAT." },
                     statusCode: StatusCodes.Status404NotFound);
         });

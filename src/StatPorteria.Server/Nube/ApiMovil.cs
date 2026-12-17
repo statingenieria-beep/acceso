@@ -14,7 +14,7 @@ namespace StatPorteria.Server.Nube;
 public sealed record SolicitudActivarCelular(string? Codigo, string? Nombre, PrimerAdministrador? Admin);
 public sealed record SolicitudSesionMovil(string? Usuario, string? Clave);
 public sealed record SolicitudIngreso(string? Documento, string? Nombres, string? Apellidos, long PlaceId, long? ContactId,
-    bool AutorizoVisitado, string? Autorizador, bool ConVehiculo, string? Placa, string? Foto);
+    bool AutorizoVisitado, string? Autorizador, bool ConVehiculo, string? Placa, string? Foto, bool AceptoDatos = false);
 public sealed record SolicitudRecibir(long PlaceId, long ContactId, string? Remitente, string? Descripcion, string? Guia);
 public sealed record SolicitudAviso(string? Canal);
 public sealed record SolicitudEntregar(string? Recibe);
@@ -136,6 +136,9 @@ public static class ApiMovil
             return resultado;
         });
 
+        // Ley 1581: aviso de privacidad para mostrarle al visitante antes de registrar sus datos.
+        g.MapGet("/privacidad", (HttpContext ctx) => Results.Ok(new { texto = AvisoPrivacidad.Texto(Actual(ctx).Celular.Edificio) }));
+
         g.MapGet("/inicio", (HttpContext ctx) =>
         {
             var s = Actual(ctx);
@@ -189,7 +192,7 @@ public static class ApiMovil
             var v = new VisitasService(s.Base, s.Usuario).RegistrarIngreso(new NuevoIngreso
             {
                 Documento = n.Documento, Nombres = n.Nombres ?? "", Apellidos = n.Apellidos ?? "", PlaceId = n.PlaceId, ContactId = n.ContactId,
-                AutorizoVisitado = n.AutorizoVisitado, Autorizador = n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
+                AutorizoVisitado = n.AutorizoVisitado, AceptoDatos = n.AceptoDatos, Autorizador = n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
             });
             return Results.Ok(new { v.Id, visitante = v.NombreCompleto, v.Destino });
         });

@@ -148,14 +148,14 @@ public class ControlLicenciaTests : IDisposable
     {
         var visitas = new VisitasService(_t.Db, _t.Vigilante);
         var correo = new CorrespondenciaService(_t.Db, _t.Vigilante);
-        var v = visitas.RegistrarIngreso(new NuevoIngreso { Nombres = "Carlos", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true });
+        var v = visitas.RegistrarIngreso(new NuevoIngreso { AceptoDatos = true, Nombres = "Carlos", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true });
         var e = correo.Recibir(new NuevaCorrespondencia { PlaceId = _apto.Id, ContactId = _ana.Id, Descripcion = "Caja" });
 
         // La prueba empezó hace 40 días (con el reloj real del PC).
         Ejecutar("UPDATE license_state SET value = $v WHERE key = 'prueba_inicio'", ("$v", DateTime.UtcNow.AddDays(-40).ToString("O")));
 
         var ex = Assert.Throws<ValidationException>(() =>
-            visitas.RegistrarIngreso(new NuevoIngreso { Nombres = "Otro", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true }));
+            visitas.RegistrarIngreso(new NuevoIngreso { AceptoDatos = true, Nombres = "Otro", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true }));
         Assert.Contains("Modo consulta", ex.Message);
         Assert.Throws<ValidationException>(() => correo.Recibir(new NuevaCorrespondencia { PlaceId = _apto.Id, ContactId = _ana.Id, Descripcion = "Sobre" }));
         visitas.RegistrarSalida(v.Id);
