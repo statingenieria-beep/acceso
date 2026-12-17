@@ -81,6 +81,25 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// Desde internet (túnel de Cloudflare) solo se abre lo de los edificios y los PC de portería.
+// El panel de STAT (edificios, licencias, operadores) queda solo para la red local, salvo STAT_PANEL_INTERNET=1.
+var panelStatEnInternet = config["STAT_PANEL_INTERNET"] == "1";
+app.Use(async (ctx, next) =>
+{
+    if (AccesoInternet.DesdeInternet(ctx.Request))
+    {
+        ctx.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
+        if (!panelStatEnInternet && !AccesoInternet.Permitido(ctx.Request.Path))
+        {
+            if (ctx.Request.Path == "/" || ctx.Request.Path == "/index.html") { ctx.Response.Redirect("/edificio/"); return; }
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            await ctx.Response.WriteAsJsonAsync(new { error = "No disponible desde internet." });
+            return;
+        }
+    }
+    await next();
+});
+
 app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();

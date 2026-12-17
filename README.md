@@ -70,6 +70,15 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
   desvincular). El aviso se muestra arriba de todas las pantallas del programa.
 - Panel de STAT: pestaña **Vencimientos** con todas las licencias ordenadas por fecha, contadores y "Renovar 1 año".
 
+### Acceso desde internet (servidor 1.5.0)
+
+- Túnel de Cloudflare en el NAS (proyecto aparte `stat-tunel`, `network_mode: host`), sin abrir puertos.
+  Guía: [servidor/TUNEL-CLOUDFLARE.md](servidor/TUNEL-CLOUDFLARE.md). Dirección: `https://porteria.mystatapp.com`.
+- Lo que llega por Cloudflare (cabecera `CF-Connecting-IP`) solo puede usar el panel del edificio, la activación,
+  licencia y sincronización de los PC y `/salud`; el panel de STAT responde 404 salvo `STAT_PANEL_INTERNET=1`.
+  Se agrega HSTS y las cookies salen con `Secure`.
+- En el programa, una dirección sin `http(s)://` usa https si es un dominio de internet y http si es de la red local.
+
 ## Tecnología
 
 - C# con .NET 10 (soporte de Microsoft hasta noviembre de 2028).
