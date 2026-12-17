@@ -145,6 +145,24 @@ public sealed class MovilTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Eliminar_licencia_borra_la_porteria_en_la_nube()
+    {
+        var (op, licencia, codigo) = await LicenciaAsync(puestos: 1);
+        var cel = Celular();
+        await OkAsync(await cel.PostAsJsonAsync("/api/movil/activar",
+            new { codigo, nombre = "Celular 1", admin = new { usuario = _admin, nombre = "Ana Administradora", clave = ClaveAdmin } }));
+        var nube = f.Fabrica.Services.GetRequiredService<PorteriasNube>();
+        var porteria = await nube.PorteriaDeLicenciaAsync(licencia);
+        Assert.NotNull(porteria);
+
+        await OkAsync(await op.DeleteAsync($"/api/licencias/{licencia}"));
+
+        Assert.Null(await nube.PorteriaDeLicenciaAsync(licencia));
+        Assert.DoesNotContain(porteria!.Value, await nube.TodasAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cel.GetAsync("/api/movil/p/inicio")).StatusCode);
+    }
+
+    [Fact]
     public async Task Edificio_con_PC_no_activa_celulares_y_sin_csrf_se_rechaza()
     {
         var (_, _, codigo) = await LicenciaAsync(puestos: 3);

@@ -185,7 +185,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
 
     /// <summary>
     /// Borra la licencia, sus puestos y lo que esos puestos subieron al servidor (copia de datos, sesiones web y cambios
-    /// pendientes). Los PC que la usaban dejan de sincronizar; sus datos locales no se tocan. El edificio se conserva.
+    /// pendientes, y la portería en la nube con sus celulares). Los PC que la usaban dejan de sincronizar; sus datos locales no se tocan. El edificio se conserva.
     /// </summary>
     public async Task EliminarLicenciaAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
     {
@@ -199,6 +199,8 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
             $"DELETE FROM sesiones_edificio_accesos WHERE puesto_id IN ({Puestos})",
             $"DELETE FROM sesiones_edificio WHERE puesto_id IN ({Puestos})",
             $"DELETE FROM datos_edificio WHERE puesto_id IN ({Puestos})",
+            $"DELETE FROM sesiones_movil WHERE puesto_id IN ({Puestos})",
+            "DELETE FROM porterias_nube WHERE licencia_id = $1",
             "DELETE FROM puestos WHERE licencia_id = $1",
             "DELETE FROM licencias WHERE id = $1",
         ];

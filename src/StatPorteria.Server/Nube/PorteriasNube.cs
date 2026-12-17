@@ -162,7 +162,19 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         await SincronizarAsync(id, ct);
     }
 
-    private async Task<Guid?> PorteriaDeLicenciaAsync(Guid licenciaId, CancellationToken ct)
+    /// <summary>Después de eliminar la licencia: suelta la base de la portería en la nube y borra su carpeta.</summary>
+    public void Olvidar(Guid porteriaId)
+    {
+        _bases.TryRemove(porteriaId, out _);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(Path.Combine(_carpeta, porteriaId.ToString("N")), recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning(e, "No se pudo borrar la carpeta de la portería en la nube {Id}", porteriaId);
+        }
+    }
+
+    public async Task<Guid?> PorteriaDeLicenciaAsync(Guid licenciaId, CancellationToken ct = default)
     {
         await using var c = await db.AbrirAsync(ct);
         await using var q = new NpgsqlCommand("SELECT id FROM porterias_nube WHERE licencia_id = $1", c);
