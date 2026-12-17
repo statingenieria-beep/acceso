@@ -120,6 +120,8 @@ public static class Api
             return Results.Ok(new { licencia, codigo });
         });
 
+        panel.MapGet("/licencias", async (LicenciasService l, CancellationToken ct) =>
+            Results.Ok(new { hoy = l.Hoy(), licencias = await l.ResumenLicenciasAsync(ct) }));
         panel.MapPut("/licencias/{id:guid}", async (Guid id, SolicitudLicencia s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
         {
             await l.ActualizarLicenciaAsync(Actual(ctx), id, s.Puestos, s.Vence, ct);

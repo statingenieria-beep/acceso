@@ -46,11 +46,26 @@
 
   <section id="vista-panel" hidden>
     <nav class="pestanas" aria-label="Secciones">
-      <button class="activa" data-pestana="edificios">Edificios y licencias</button>
+      <button class="activa" data-pestana="vencimientos">Vencimientos</button>
+      <button data-pestana="edificios">Edificios y licencias</button>
       <button data-pestana="actividad">Actividad</button>
     </nav>
 
-    <div id="p-edificios" class="columnas">
+    <div id="p-vencimientos" class="tarjeta">
+      <h2>Licencias por vencimiento</h2>
+      <p class="gris">Las que vencen primero, arriba. El programa de portería avisa 15 días antes; al vencer tiene 7 días de gracia y luego pasa a modo consulta.</p>
+      <div class="resumen-lic">
+        <div><strong id="v-vencidas">–</strong><span>Vencidas o suspendidas</span></div>
+        <div><strong id="v-proximas">–</strong><span>Vencen en 30 días</span></div>
+        <div><strong id="v-aldia">–</strong><span>Al día</span></div>
+      </div>
+      <table>
+        <thead><tr><th>Edificio</th><th>Estado</th><th>Vence</th><th>Puestos</th><th>Última conexión</th><th>Acciones</th></tr></thead>
+        <tbody id="tabla-vencimientos"></tbody>
+      </table>
+    </div>
+
+    <div id="p-edificios" class="columnas" hidden>
       <div class="tarjeta">
         <div class="titulo"><h2>Edificios</h2></div>
         <ul id="lista-edificios" class="lista"></ul>

@@ -264,6 +264,7 @@ public class SincronizacionTests : IDisposable
         public bool SinRed { get; set; }
         public bool FirmaFalsa { get; set; }
         public string Estado { get; set; } = "activa";
+        public DateOnly? Vence { get; set; }
 
         public Task<string> ClavePublicaAsync(CancellationToken ct = default) =>
             Task.FromResult(_clave.ExportSubjectPublicKeyInfoPem());
@@ -324,7 +325,7 @@ public class SincronizacionTests : IDisposable
         {
             var ahora = DateTime.UtcNow;
             var datos = new DatosLicencia(Guid.NewGuid(), Guid.NewGuid(), "Torre Prueba", _puesto, "Portería principal", 1,
-                DateOnly.FromDateTime(ahora.AddYears(1)), Estado, ahora, ahora.AddDays(15));
+                Vence ?? DateOnly.FromDateTime(ahora.AddYears(1)), Estado, ahora, ahora.AddDays(15));
             var json = JsonSerializer.Serialize(datos, VerificadorLicencia.Json);
             var firma = Convert.ToBase64String(_clave.SignData(Encoding.UTF8.GetBytes(json + (FirmaFalsa ? "x" : "")), HashAlgorithmName.SHA256));
             return new LicenciaFirmada(json, firma);

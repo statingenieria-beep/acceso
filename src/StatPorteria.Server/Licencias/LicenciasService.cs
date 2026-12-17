@@ -12,6 +12,10 @@ public sealed record Edificio(Guid Id, string Nombre, string? Nit, string? Conta
 public sealed record Licencia(Guid Id, Guid EdificioId, int Puestos, DateOnly Vence, string Estado, string? Nota,
     int PuestosActivos, DateTime Creada);
 
+/// <summary>Fila del resumen de licencias de STAT (todas las licencias con su edificio).</summary>
+public sealed record LicenciaResumen(Guid Id, Guid EdificioId, string Edificio, int Puestos, int PuestosActivos, DateOnly Vence,
+    string Estado, string? Nota, DateTime? UltimoContacto);
+
 public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto);
 
 /// <summary>Edificios, licencias y puestos (PC de portería activados).</summary>
@@ -82,6 +86,28 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         while (await r.ReadAsync(ct))
             list.Add(new Licencia(r.GetGuid(0), r.GetGuid(1), r.GetInt32(2), r.GetFieldValue<DateOnly>(3), r.GetString(4),
                 Nulo(r, 5), r.GetInt32(6), r.GetDateTime(7)));
+        return list;
+    }
+
+    /// <summary>Todas las licencias de edificios activos, las que vencen primero arriba.</summary>
+    public async Task<IReadOnlyList<LicenciaResumen>> ResumenLicenciasAsync(CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            """
+            SELECT l.id, l.edificio_id, e.nombre, l.puestos,
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)::int,
+                   l.vence, l.estado, l.nota,
+                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)
+            FROM licencias l JOIN edificios e ON e.id = l.edificio_id
+            WHERE e.activo
+            ORDER BY l.vence, e.nombre
+            """, c);
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var list = new List<LicenciaResumen>();
+        while (await r.ReadAsync(ct))
+            list.Add(new LicenciaResumen(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4),
+                r.GetFieldValue<DateOnly>(5), r.GetString(6), Nulo(r, 7), r.IsDBNull(8) ? null : r.GetDateTime(8)));
         return list;
     }
 
