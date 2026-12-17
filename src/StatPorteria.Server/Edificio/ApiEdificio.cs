@@ -114,6 +114,7 @@ public static class ApiEdificio
             {
                 v.Id, visitante = v.NombreCompleto, cedula = v.DocumentoEnmascarado, v.Destino, v.Visitado, v.Autorizo, v.Placa,
                 v.Ingreso, v.Salida, v.Dentro, prueba = v.EsPrueba, registro = v.RegistroIngreso, registroSalida = v.RegistroSalida,
+                porteriaEntrada = v.PorteriaIngreso, porteriaSalida = v.PorteriaSalida,
             }));
         });
 

@@ -275,21 +275,31 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         CancellationToken ct = default)
     {
         if (tipo is not ("pc" or "celular" or "nube")) throw new ArgumentOutOfRangeException(nameof(tipo));
-        const string Invalido = "El código de activación no es válido.";
         var normal = Tokens.NormalizarCodigo(codigo);
-        if (normal.Length != 16) throw new ValidationException(Invalido);
+        if (normal.Length != 16) throw new ValidationException("El código de activación no es válido.");
+        return await ActivarAsync("l.codigo_hash = $1", Tokens.Hash(normal), nombrePuesto, tipo, ct);
+    }
+
+    /// <summary>Activa el puesto de la base central de una licencia (lo hace el servidor mismo; no necesita el código).</summary>
+    public Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoNubeAsync(Guid licenciaId, string nombrePuesto, CancellationToken ct = default) =>
+        ActivarAsync("l.id = $1", licenciaId, nombrePuesto, "nube", ct);
+
+    private async Task<(string Token, LicenciaFirmada Licencia)> ActivarAsync(string donde, object valor, string? nombrePuesto, string tipo,
+        CancellationToken ct)
+    {
+        const string Invalido = "El código de activación no es válido.";
         var nombre = Texto(nombrePuesto, "el nombre del puesto", 2, 60, true)!;
 
         await using var c = await db.AbrirAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         Guid licenciaId, edificioId; int puestos; DateOnly vence; string estado; bool edificioActivo;
         await using (var q = new NpgsqlCommand(
-            """
+            $"""
             SELECT l.id, l.edificio_id, l.puestos, l.vence, l.estado, e.activo
-            FROM licencias l JOIN edificios e ON e.id = l.edificio_id WHERE l.codigo_hash = $1 FOR UPDATE OF l
+            FROM licencias l JOIN edificios e ON e.id = l.edificio_id WHERE {donde} FOR UPDATE OF l
             """, c, tx))
         {
-            q.Parameters.AddWithValue(Tokens.Hash(normal));
+            q.Parameters.AddWithValue(valor);
             await using var r = await q.ExecuteReaderAsync(ct);
             if (!await r.ReadAsync(ct)) throw new ValidationException(Invalido);
             licenciaId = r.GetGuid(0); edificioId = r.GetGuid(1); puestos = r.GetInt32(2);

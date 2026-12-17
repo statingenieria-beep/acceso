@@ -248,7 +248,8 @@ public sealed class BaseDeDatos
         CREATE TABLE rep_log (
             seq  INTEGER PRIMARY KEY AUTOINCREMENT,
             tbl  TEXT NOT NULL,
-            uid  TEXT NOT NULL
+            uid  TEXT NOT NULL,
+            src  TEXT
         );
         CREATE INDEX ix_rep_log_uid ON rep_log(tbl, uid);
         ALTER TABLE visits ADD COLUMN entry_gate TEXT;

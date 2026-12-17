@@ -16,6 +16,8 @@ public class ReplicacionTests : IDisposable
     private readonly TestDb _pc2 = new();
     private readonly Dictionary<BaseDeDatos, (long Subido, long Bajado)> _cursores = [];
 
+    private int Recibidos { get; set; }
+
     public void Dispose()
     {
         _central.Dispose();
@@ -33,14 +35,15 @@ public class ReplicacionTests : IDisposable
         do
         {
             (var hasta, var filas, mas) = local.Leer(subido, maxFilas: 3);
-            local.CambiarUids(central.Aplicar(filas, servidor: true));
+            local.CambiarUids(central.Aplicar(filas, servidor: true, origen: pc.Path));
             subido = hasta;
         } while (mas);
         local.Olvidar(subido);
         do
         {
-            (var hasta, var filas, mas) = central.Leer(bajado, maxFilas: 3);
+            (var hasta, var filas, mas) = central.Leer(bajado, maxFilas: 3, excluirOrigen: pc.Path);
             local.Aplicar(filas, servidor: false);
+            Recibidos += filas.Count;
             bajado = hasta;
         } while (mas);
         _cursores[pc] = (local.UltimoCambio(), bajado);
@@ -120,6 +123,16 @@ public class ReplicacionTests : IDisposable
         Sincronizar(_pc2.Db);
         var (subido, _) = _cursores[_pc2.Db];
         Assert.Equal(0, new Replicacion(_pc2.Db).Pendientes(subido));
+
+        // Al que envió no se le devuelve lo suyo (las fotos no viajan dos veces).
+        Sincronizar(_pc1.Db);
+        Recibidos = 0;
+        new VisitasService(_pc1.Db, _pc1.Vigilante).RegistrarIngreso(Ingreso(
+            new DirectorioService(_pc1.Db, _pc1.Admin).ListarDestinos()[0], new DirectorioService(_pc1.Db, _pc1.Admin).ListarContactos()[0]));
+        Sincronizar(_pc1.Db);
+        Assert.Equal(0, Recibidos);
+        Sincronizar(_pc2.Db);
+        Assert.Equal(2, Recibidos); // la visita y el visitante
     }
 
     [Fact]

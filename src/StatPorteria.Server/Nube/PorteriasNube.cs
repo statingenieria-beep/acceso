@@ -75,16 +75,21 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
                 throw new ValidationException($"Esta licencia ya tiene {puestos} puesto(s) activado(s). Pide a STAT ampliarla o desactivar uno.");
         }
 
+        Guid? porteria;
         await _creando.WaitAsync(ct);
         try
         {
-            if (await PorteriaDeLicenciaAsync(licenciaId, ct) is null)
+            porteria = await PorteriaDeLicenciaAsync(licenciaId, ct);
+            if (porteria is null)
             {
                 if (admin is null || string.IsNullOrWhiteSpace(admin.Usuario)) throw new ValidationException(FaltaAdministrador);
-                await CrearAsync(licenciaId, normal, admin, ct);
+                porteria = await CrearAsync(licenciaId, admin, ct);
             }
         }
         finally { _creando.Release(); }
+        // La base central se creó desde un PC sin administrador todavía: el celular no puede entrar hasta que llegue uno.
+        if (!await ActivarSiFaltaAsync(porteria.Value, ct))
+            throw new ValidationException("Los datos del edificio aún no tienen un administrador. Sincroniza primero el PC de portería.");
 
         var (token, firmada) = await licencias.ActivarPuestoAsync(normal, nombreCelular, "celular", ct);
         var datos = JsonSerializer.Deserialize<DatosLicencia>(firmada.Datos, LicenciasService.Json)!;
@@ -128,7 +133,12 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
 
     private string RutaBase(Guid porteriaId) => Path.Combine(_carpeta, porteriaId.ToString("N"), BaseDeDatos.NombreArchivo);
 
-    private async Task CrearAsync(Guid licenciaId, string codigo, PrimerAdministrador admin, CancellationToken ct)
+    /// <summary>
+    /// Crea la base central del edificio. Desde un celular llega con el primer administrador (y copia el directorio de
+    /// un PC que aún use la sincronización anterior); desde un PC llega vacía y se llena con lo que el PC sube.
+    /// Se llama con <see cref="_creando"/> tomado.
+    /// </summary>
+    private async Task<Guid> CrearAsync(Guid licenciaId, PrimerAdministrador? admin, CancellationToken ct)
     {
         var id = Guid.NewGuid();
         var clave = RandomNumberGenerator.GetBytes(32);
@@ -136,30 +146,90 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         var base_ = new BaseDeDatos(ruta, clave);
         try
         {
-            var usuarios = new UsuariosService(base_) { Iteraciones = Iteraciones };
-            var primero = usuarios.CrearPrimerAdministrador(admin.Usuario, admin.Nombre, admin.Clave);
-            await CopiarDirectorioDelPcAsync(licenciaId, base_, primero, ct);
-            // La portería se activa a sí misma como puesto "nube" (no cuenta en la licencia) y hace la primera subida.
-            await new SincronizacionService(base_).ActivarAsync(primero, "http://localhost", codigo, NombrePuestoNube,
-                _ => new ServidorInterno(licencias, sync, firma), ct);
-        }
-        catch
-        {
-            try { Directory.Delete(Path.GetDirectoryName(ruta)!, recursive: true); } catch (IOException) { }
-            throw;
-        }
-        var puestoId = Guid.Parse(Ajuste(base_, "puesto_id")!);
-        await using (var c = await db.AbrirAsync(ct))
-        await using (var ins = new NpgsqlCommand("INSERT INTO porterias_nube(id, licencia_id, puesto_id, clave) VALUES ($1, $2, $3, $4)", c))
-        {
+            if (admin is not null)
+            {
+                var primero = new UsuariosService(base_) { Iteraciones = Iteraciones }.CrearPrimerAdministrador(admin.Usuario, admin.Nombre, admin.Clave);
+                await CopiarDirectorioDelPcAsync(licenciaId, base_, primero, ct);
+            }
+            await using var c = await db.AbrirAsync(ct);
+            await using var ins = new NpgsqlCommand("INSERT INTO porterias_nube(id, licencia_id, clave) VALUES ($1, $2, $3)", c);
             ins.Parameters.AddWithValue(id);
             ins.Parameters.AddWithValue(licenciaId);
-            ins.Parameters.AddWithValue(puestoId);
             ins.Parameters.AddWithValue(cofre.Cifrar(clave));
             await ins.ExecuteNonQueryAsync(ct);
         }
+        catch
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(Path.GetDirectoryName(ruta)!, recursive: true); } catch (IOException) { }
+            throw;
+        }
         _bases[id] = base_;
-        await SincronizarAsync(id, ct);
+        return id;
+    }
+
+    /// <summary>Base central de la licencia; si aún no existe (primer PC con datos compartidos), la crea vacía.</summary>
+    public async Task<Guid> CentralAsync(Guid licenciaId, CancellationToken ct = default)
+    {
+        if (await PorteriaDeLicenciaAsync(licenciaId, ct) is { } id) return id;
+        await _creando.WaitAsync(ct);
+        try { return await PorteriaDeLicenciaAsync(licenciaId, ct) ?? await CrearAsync(licenciaId, null, ct); }
+        finally { _creando.Release(); }
+    }
+
+    /// <summary>
+    /// La base central se activa a sí misma como puesto "nube" (no cuenta en la licencia), a nombre de su primer
+    /// administrador, y hace la primera subida para el panel web. Devuelve false si todavía no tiene administrador.
+    /// </summary>
+    public async Task<bool> ActivarSiFaltaAsync(Guid porteriaId, CancellationToken ct = default)
+    {
+        var base_ = await BaseAsync(porteriaId, ct);
+        if (new SincronizacionService(base_).Activado) return true;
+        await _creando.WaitAsync(ct);
+        try
+        {
+            var servicio = new SincronizacionService(base_);
+            if (servicio.Activado) return true;
+            if (PrimerAdministradorActivo(base_) is not { } admin) return false;
+            Guid licenciaId;
+            await using (var c = await db.AbrirAsync(ct))
+            await using (var q = new NpgsqlCommand("SELECT licencia_id FROM porterias_nube WHERE id = $1", c))
+            {
+                q.Parameters.AddWithValue(porteriaId);
+                licenciaId = await q.ExecuteScalarAsync(ct) as Guid? ?? throw new ValidationException("La portería ya no existe.");
+            }
+            await servicio.ActivarAsync(admin, "http://localhost", "interno", NombrePuestoNube,
+                _ => new ServidorInterno(licencias, sync, firma, licenciaId), ct);
+            await using (var c = await db.AbrirAsync(ct))
+            await using (var u = new NpgsqlCommand("UPDATE porterias_nube SET puesto_id = $2 WHERE id = $1", c))
+            {
+                u.Parameters.AddWithValue(porteriaId);
+                u.Parameters.AddWithValue(Guid.Parse(Ajuste(base_, "puesto_id")!));
+                await u.ExecuteNonQueryAsync(ct);
+            }
+        }
+        finally { _creando.Release(); }
+        await SincronizarAsync(porteriaId, ct);
+        return true;
+    }
+
+    private static Usuario? PrimerAdministradorActivo(BaseDeDatos base_)
+    {
+        using var c = base_.Abrir();
+        using var q = c.CreateCommand();
+        q.CommandText = "SELECT id, username, full_name FROM users WHERE active = 1 AND role = 1 ORDER BY id LIMIT 1";
+        using var r = q.ExecuteReader();
+        return r.Read() ? new Usuario(r.GetInt64(0), r.GetString(1), r.GetString(2), Rol.Administrador) : null;
+    }
+
+    /// <summary>Trabaja sobre la base central sin cruzarse con su sincronización.</summary>
+    public async Task<T> ConBaseAsync<T>(Guid porteriaId, Func<BaseDeDatos, T> trabajo, CancellationToken ct = default)
+    {
+        var base_ = await BaseAsync(porteriaId, ct);
+        var candado = _sync.GetOrAdd(porteriaId, _ => new SemaphoreSlim(1, 1));
+        await candado.WaitAsync(ct);
+        try { return trabajo(base_); }
+        finally { candado.Release(); }
     }
 
     /// <summary>
@@ -222,6 +292,7 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         {
             var base_ = await BaseAsync(porteriaId, ct);
             var servicio = new SincronizacionService(base_);
+            if (!servicio.Activado) return new ResultadoSync(0, 0, null);
             ResultadoSync r;
             do r = await servicio.SincronizarAsync(new ServidorInterno(licencias, sync, firma), ct);
             while (r.Error is null && r.Pendientes > 0 && r.Enviados > 0);
@@ -303,7 +374,7 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
 }
 
 /// <summary>La "conexión" de una portería en la nube con el mismo servidor: llama a los servicios directamente.</summary>
-internal sealed class ServidorInterno(LicenciasService licencias, SyncService sync, FirmaLicencias firma) : IServidorRemoto
+internal sealed class ServidorInterno(LicenciasService licencias, SyncService sync, FirmaLicencias firma, Guid? licenciaId = null) : IServidorRemoto
 {
     public Task<string> ClavePublicaAsync(CancellationToken ct = default) => Task.FromResult(firma.ClavePublicaPem);
 
@@ -311,7 +382,9 @@ internal sealed class ServidorInterno(LicenciasService licencias, SyncService sy
     {
         try
         {
-            var (token, licencia) = await licencias.ActivarPuestoAsync(codigo, nombrePuesto, "nube", ct);
+            var (token, licencia) = licenciaId is { } id
+                ? await licencias.ActivarPuestoNubeAsync(id, nombrePuesto, ct)
+                : await licencias.ActivarPuestoAsync(codigo, nombrePuesto, "nube", ct);
             return new RespuestaActivacion(token, licencia);
         }
         catch (ValidationException e) { throw new RechazoServidorException(e.Message, System.Net.HttpStatusCode.BadRequest); }
@@ -340,14 +413,18 @@ public sealed class SincronizacionNube(PorteriasNube nube, ILogger<Sincronizacio
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         using var reloj = new PeriodicTimer(TimeSpan.FromSeconds(60));
+        var vuelta = 0;
         while (await reloj.WaitForNextTickAsync(ct))
         {
             try
             {
+                var compactar = vuelta++ % 60 == 0;
                 foreach (var id in await nube.TodasAsync(ct))
                 {
                     var r = await nube.SincronizarAsync(id, ct);
                     if (r.Error is not null) log.LogInformation("Portería en la nube {Id}: {Error}", id, r.Error);
+                    // Cada hora: una sola anotación por registro en la lista de cambios compartidos.
+                    if (compactar) await nube.ConBaseAsync(id, b => { new Replicacion(b).Compactar(); return 0; }, ct);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

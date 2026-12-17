@@ -106,7 +106,7 @@ public sealed class SyncService(BaseServidor db, LicenciasService licencias)
     private sealed record Fila(string Tabla, long Id, string? Json);
 
     /// <summary>Solo números y puntos (la cabecera la escribe el cliente).</summary>
-    private static string? VersionValida(string? v) =>
+    internal static string? VersionValida(string? v) =>
         v is { Length: > 0 and <= 20 } && v.All(ch => char.IsAsciiDigit(ch) || ch == '.') ? v : null;
 
     private static List<Fila> Validar(IReadOnlyList<CambioEntrante>? cambios)

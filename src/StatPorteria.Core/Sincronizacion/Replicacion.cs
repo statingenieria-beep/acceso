@@ -29,9 +29,12 @@ public sealed class Replicacion(BaseDeDatos db)
     public static readonly string[] Orden = ["users", "places", "contacts", "visitors", "visits", "parcels", "parcel_notices"];
 
     public const int MaxFilas = 200;
-    public const int MaxBytes = 4 * 1024 * 1024;
+    public const int MaxBytes = 2 * 1024 * 1024;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Registros recibidos que no se pudieron aplicar por estar incompletos.</summary>
+    public int Omitidos { get; private set; }
 
     private FotoStore Fotos => new(Path.GetDirectoryName(db.Path)!, db.Cifrador);
 
@@ -51,14 +54,16 @@ public sealed class Replicacion(BaseDeDatos db)
     }
 
     /// <summary>Cambios después de <paramref name="desde"/>: cada registro una vez, con sus datos actuales.</summary>
-    public (long Hasta, IReadOnlyList<FilaReplica> Filas, bool HayMas) Leer(long desde, int maxFilas = MaxFilas, int maxBytes = MaxBytes)
+    /// <param name="excluirOrigen">En el servidor: no devolver lo que acaba de enviar esa misma portería (ya lo tiene).</param>
+    public (long Hasta, IReadOnlyList<FilaReplica> Filas, bool HayMas) Leer(long desde, int maxFilas = MaxFilas, int maxBytes = MaxBytes,
+        string? excluirOrigen = null)
     {
         using var c = db.Abrir();
-        var marcas = new List<(long Seq, string Tabla, string Uid)>();
-        using (var cmd = Sql.Command(c, null, "SELECT seq, tbl, uid FROM rep_log WHERE seq > $d ORDER BY seq LIMIT $n",
-                   ("$d", desde), ("$n", maxFilas * 3)))
+        var marcas = new List<(long Seq, string Tabla, string Uid, bool Propia)>();
+        using (var cmd = Sql.Command(c, null, "SELECT seq, tbl, uid, coalesce(src = $o, 0) FROM rep_log WHERE seq > $d ORDER BY seq LIMIT $n",
+                   ("$d", desde), ("$n", maxFilas * 3), ("$o", excluirOrigen)))
         using (var r = cmd.ExecuteReader())
-            while (r.Read()) marcas.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+            while (r.Read()) marcas.Add((r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3) == 1));
         if (marcas.Count == 0) return (desde, [], false);
 
         var filas = new List<FilaReplica>();
@@ -66,9 +71,9 @@ public sealed class Replicacion(BaseDeDatos db)
         long hasta = desde;
         var bytes = 0;
         var cortado = false;
-        foreach (var (seq, tabla, uid) in marcas)
+        foreach (var (seq, tabla, uid, propia) in marcas)
         {
-            if (vistos.Add((tabla, uid)))
+            if (!propia && vistos.Add((tabla, uid)))
             {
                 if (filas.Count >= maxFilas) { cortado = true; break; }
                 var fila = Exportar(c, tabla, uid);
@@ -188,7 +193,8 @@ public sealed class Replicacion(BaseDeDatos db)
     /// se informa el cambio); en un PC el registro local toma el uid que llega y lo aplicado no se vuelve a anotar
     /// para subir. Devuelve los cambios de uid que el que envió debe hacer.
     /// </summary>
-    public IReadOnlyList<CambioUid> Aplicar(IReadOnlyList<FilaReplica> filas, bool servidor)
+    /// <param name="origen">En el servidor: la portería que envió, para no devolverle sus propios registros.</param>
+    public IReadOnlyList<CambioUid> Aplicar(IReadOnlyList<FilaReplica> filas, bool servidor, string? origen = null)
     {
         var cambios = new List<CambioUid>();
         if (filas.Count == 0) return cambios;
@@ -212,17 +218,27 @@ public sealed class Replicacion(BaseDeDatos db)
             {
                 if (f.Datos is null) { Borrar(c, tx, f.Tabla, alias.GetValueOrDefault((f.Tabla, f.Uid), f.Uid)); continue; }
                 var d = new Lector(f.Datos, (t, u) => Id(c, tx, t, u is null ? null : alias.GetValueOrDefault((t, u), u)));
-                var final = f.Tabla switch
+                string final;
+                try
                 {
-                    "users" => Usuario(c, tx, f.Uid, d, servidor),
-                    "places" => Destino(c, tx, f.Uid, d, servidor),
-                    "contacts" => Contacto(c, tx, f.Uid, d, servidor),
-                    "visitors" => Visitante(c, tx, f.Uid, d, servidor),
-                    "visits" => Visita(c, tx, f.Uid, d, fotosNuevas),
-                    "parcels" => Envio(c, tx, f.Uid, d),
-                    "parcel_notices" => Aviso(c, tx, f.Uid, d),
-                    _ => f.Uid,
-                };
+                    final = f.Tabla switch
+                    {
+                        "users" => Usuario(c, tx, f.Uid, d, servidor),
+                        "places" => Destino(c, tx, f.Uid, d, servidor),
+                        "contacts" => Contacto(c, tx, f.Uid, d, servidor),
+                        "visitors" => Visitante(c, tx, f.Uid, d, servidor),
+                        "visits" => Visita(c, tx, f.Uid, d, fotosNuevas),
+                        "parcels" => Envio(c, tx, f.Uid, d),
+                        "parcel_notices" => Aviso(c, tx, f.Uid, d),
+                        _ => f.Uid,
+                    };
+                }
+                catch (InvalidOperationException)
+                {
+                    // Registro incompleto (p. ej. de un destino que ya no existe): se omite para no detener a los demás.
+                    Omitidos++;
+                    continue;
+                }
                 if (final != f.Uid)
                 {
                     alias[(f.Tabla, f.Uid)] = final;
@@ -231,6 +247,12 @@ public sealed class Replicacion(BaseDeDatos db)
             }
             // En el PC lo que llega del servidor no se vuelve a subir.
             if (!servidor) Sql.Exec(c, tx, "DELETE FROM rep_log WHERE seq > $a", ("$a", antes));
+            // En el servidor, los registros recibidos quedan marcados con su origen (otros cambios que causaron, como
+            // cerrar una visita repetida, sí deben llegarle).
+            else if (origen is not null)
+                foreach (var f in ordenadas)
+                    Sql.Exec(c, tx, "UPDATE rep_log SET src = $o WHERE seq > $a AND tbl = $t AND uid = $u",
+                        ("$o", origen), ("$a", antes), ("$t", f.Tabla), ("$u", alias.GetValueOrDefault((f.Tabla, f.Uid), f.Uid)));
             tx.Commit();
         }
         catch
