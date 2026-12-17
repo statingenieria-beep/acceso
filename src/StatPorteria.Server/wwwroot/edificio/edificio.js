@@ -70,15 +70,52 @@ async function mostrarPanel() {
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
   pintarYo(yo);
+  await cargarAccesos();
   await cargarResumen();
-  await cargarVisitas();
+  const activa = document.querySelector('.pestanas button.activa');
+  await cargadores[activa ? activa.dataset.p : 'visitas']();
   iniciarActualizacion();
 }
 
+// Un administrador de varios edificios (o varias porterías) elige cuál ver.
+async function cargarAccesos() {
+  const accesos = await api('GET', '/accesos');
+  const sel = $('edificio-sel');
+  sel.replaceChildren();
+  const porEdificio = {};
+  for (const a of accesos) porEdificio[a.edificioId] = (porEdificio[a.edificioId] || 0) + 1;
+  for (const a of accesos) {
+    const o = el('option', porEdificio[a.edificioId] > 1 ? `${a.edificio} · ${a.puesto}` : a.edificio);
+    o.value = a.puestoId;
+    o.selected = a.actual;
+    sel.append(o);
+  }
+  $('selector').hidden = accesos.length < 2;
+}
+
+$('edificio-sel').addEventListener('change', () => intentar(async () => {
+  try {
+    await api('POST', '/elegir', { puestoId: $('edificio-sel').value });
+  } finally {
+    directorio = [];
+    cambios = [];
+    await mostrarPanel();
+  }
+}));
+
+function textoLicencia(l) {
+  if (!l) return '';
+  const vence = new Date(l.vence + 'T12:00:00');
+  const dias = Math.round((vence - new Date()) / 86400000);
+  const fecha = vence.toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (l.estado !== 'activa') return ' · Licencia suspendida';
+  return dias <= 30 ? ` · Licencia vence el ${fecha}` : ` · Licencia hasta ${fecha}`;
+}
+
 function pintarYo(yo) {
-  $('sync').textContent = yo.ultimaSync
+  $('sync').textContent = (yo.ultimaSync
     ? `Datos de ${yo.puesto} · actualizados ${cuando(yo.ultimaSync)}`
-    : `Todavía no llegan datos de ${yo.puesto}`;
+    : `Todavía no llegan datos de ${yo.puesto}`) + textoLicencia(yo.licencia);
   const aviso = $('d-aviso-version');
   aviso.hidden = yo.recibeCambios || !yo.ultimaSync;
   aviso.textContent = `El programa de ${yo.puesto} es una versión anterior` + (yo.programa ? ` (${yo.programa})` : '')

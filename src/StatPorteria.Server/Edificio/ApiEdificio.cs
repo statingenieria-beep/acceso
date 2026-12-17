@@ -54,7 +54,12 @@ public static class ApiEdificio
         {
             var a = Actual(ctx);
             await using var c = await db.AbrirAsync(ct);
-            await using var q = new NpgsqlCommand("SELECT ultima_sync, nombre, programa_version FROM puestos WHERE id = $1", c);
+            await using var q = new NpgsqlCommand(
+                """
+                SELECT p.ultima_sync, p.nombre, p.programa_version, l.vence, l.estado, l.puestos,
+                       (SELECT count(*) FROM puestos x WHERE x.licencia_id = l.id AND x.activo)::int
+                FROM puestos p JOIN licencias l ON l.id = p.licencia_id WHERE p.id = $1
+                """, c);
             q.Parameters.AddWithValue(a.PuestoId);
             await using var r = await q.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
@@ -66,7 +71,17 @@ public static class ApiEdificio
                 programa = r.IsDBNull(2) ? null : r.GetString(2),
                 // Los programas anteriores a 1.2.0 no envían versión ni aplican cambios del panel.
                 recibeCambios = !r.IsDBNull(2) && Version.TryParse(r.GetString(2), out var v) && v >= new Version(1, 2, 0),
+                licencia = new { vence = r.GetFieldValue<DateOnly>(3), estado = r.GetString(4), puestos = r.GetInt32(5), puestosActivos = r.GetInt32(6) },
             });
+        });
+
+        g.MapGet("/accesos", async (AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
+            Results.Ok(await admins.AccesosAsync(ctx.Request.Cookies[AdminsEdificio.Cookie]!, Actual(ctx).PuestoId, ct)));
+
+        g.MapPost("/elegir", async (SolicitudElegir s, AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
+        {
+            var a = await admins.ElegirAsync(ctx.Request.Cookies[AdminsEdificio.Cookie]!, s.PuestoId, ct);
+            return Results.Ok(new { a.Edificio });
         });
 
         g.MapGet("/resumen", async (HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
@@ -158,3 +173,5 @@ public static class ApiEdificio
 
     private static string? Corto(string? texto) => texto is { Length: > 100 } ? texto[..100] : texto;
 }
+
+public sealed record SolicitudElegir(Guid PuestoId);

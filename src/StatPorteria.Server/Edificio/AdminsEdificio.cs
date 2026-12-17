@@ -15,6 +15,9 @@ public sealed record AdminEdificio(Guid EdificioId, string Edificio, Guid Puesto
     public Usuario ComoUsuario => new(UsuarioLocal, Usuario, Nombre, Rol.Administrador);
 }
 
+/// <summary>Edificio y portería a los que puede entrar el administrador con la sesión actual.</summary>
+public sealed record AccesoEdificio(Guid PuestoId, Guid EdificioId, string Edificio, string Puesto, bool Actual);
+
 /// <summary>
 /// Inicio de sesión web de los administradores de cada edificio, con el mismo usuario y contraseña del programa
 /// de portería (la huella PBKDF2 llega por la sincronización). Los vigilantes no entran al panel web.
@@ -42,19 +45,22 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
             throw new ValidationException("Demasiados intentos fallidos. Espera 5 minutos e intenta de nuevo.");
 
         var candidatos = await CandidatosAsync(c, user, ct);
-        var acierto = candidatos.FirstOrDefault(x => Contrasenas.Verificar(clave, x.Hash));
         if (candidatos.Count == 0) Contrasenas.Verificar(clave, HuellaFicticia.Value);
+        // El mismo usuario puede existir en varios edificios: entra a todos donde la contraseña coincide.
+        var aciertos = candidatos.Where(x => x.Activo && Contrasenas.Verificar(clave, x.Hash)).ToList();
 
-        if (acierto is null || !acierto.Activo)
+        if (aciertos.Count == 0)
         {
             await FalloAsync(c, llave, ct);
             throw new ValidationException(Generico);
         }
         await LimpiarAsync(c, llave, ct);
-        if (acierto.Rol != (int)Rol.Administrador)
-            throw new ValidationException("El panel web es solo para administradores. Los vigilantes usan el programa de portería.");
-        if (acierto.DebeCambiar)
-            throw new ValidationException("Primero cambia tu contraseña en el programa de portería y espera un minuto a que se sincronice.");
+        var validos = aciertos.Where(x => x.Rol == (int)Rol.Administrador && !x.DebeCambiar).DistinctBy(x => x.PuestoId).ToList();
+        if (validos.Count == 0)
+            throw new ValidationException(aciertos.Any(x => x.Rol == (int)Rol.Administrador)
+                ? "Primero cambia tu contraseña en el programa de portería y espera un minuto a que se sincronice."
+                : "El panel web es solo para administradores. Los vigilantes usan el programa de portería.");
+        var acierto = validos[0];
 
         var token = Tokens.Nuevo();
         await using (var ins = new NpgsqlCommand(
@@ -67,7 +73,18 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
             ins.Parameters.AddWithValue(DateTime.UtcNow + DuracionSesion);
             await ins.ExecuteNonQueryAsync(ct);
         }
-        await db.AuditarAsync(c, null, null, acierto.EdificioId, "Ingreso al panel web", acierto.Usuario, ct);
+        foreach (var v in validos)
+        {
+            await using var acc = new NpgsqlCommand(
+                "INSERT INTO sesiones_edificio_accesos(token_hash, edificio_id, puesto_id, usuario_local) VALUES ($1, $2, $3, $4)", c);
+            acc.Parameters.AddWithValue(Tokens.Hash(token));
+            acc.Parameters.AddWithValue(v.EdificioId);
+            acc.Parameters.AddWithValue(v.PuestoId);
+            acc.Parameters.AddWithValue(v.Id);
+            await acc.ExecuteNonQueryAsync(ct);
+        }
+        foreach (var e in validos.DistinctBy(x => x.EdificioId))
+            await db.AuditarAsync(c, null, null, e.EdificioId, "Ingreso al panel web", acierto.Usuario, ct);
         return (new AdminEdificio(acierto.EdificioId, acierto.Edificio, acierto.PuestoId, acierto.Id, acierto.Usuario, acierto.Nombre), token);
     }
 
@@ -96,6 +113,66 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         var u = Leer(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetInt64(3), r.GetString(4));
         if (u is null || !u.Activo || u.Rol != (int)Rol.Administrador) return null;
         return new AdminEdificio(u.EdificioId, u.Edificio, u.PuestoId, u.Id, u.Usuario, u.Nombre);
+    }
+
+    /// <summary>Edificios y porterías de la sesión (los que se validaron con la contraseña al entrar).</summary>
+    public async Task<IReadOnlyList<AccesoEdificio>> AccesosAsync(string token, Guid actual, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            """
+            SELECT a.puesto_id, a.edificio_id, e.nombre, p.nombre
+            FROM sesiones_edificio_accesos a
+            JOIN edificios e ON e.id = a.edificio_id AND e.activo
+            JOIN puestos p ON p.id = a.puesto_id AND p.activo
+            WHERE a.token_hash = $1
+            ORDER BY e.nombre, p.nombre
+            """, c);
+        q.Parameters.AddWithValue(Tokens.Hash(token));
+        await using var r = await q.ExecuteReaderAsync(ct);
+        var lista = new List<AccesoEdificio>();
+        while (await r.ReadAsync(ct))
+            lista.Add(new AccesoEdificio(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetString(3), r.GetGuid(0) == actual));
+        return lista;
+    }
+
+    /// <summary>Cambia el edificio o portería que se está viendo. Solo entre los validados al entrar, y si sigue vigente.</summary>
+    public async Task<AdminEdificio> ElegirAsync(string token, Guid puestoId, CancellationToken ct = default)
+    {
+        Guid anterior;
+        await using (var c = await db.AbrirAsync(ct))
+        {
+            await using (var q = new NpgsqlCommand("SELECT puesto_id FROM sesiones_edificio WHERE token_hash = $1", c))
+            {
+                q.Parameters.AddWithValue(Tokens.Hash(token));
+                anterior = (Guid)(await q.ExecuteScalarAsync(ct) ?? throw new ValidationException("Inicia sesión."));
+            }
+            await using var u = new NpgsqlCommand(
+                """
+                UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local
+                FROM sesiones_edificio_accesos a
+                WHERE s.token_hash = $1 AND a.token_hash = s.token_hash AND a.puesto_id = $2
+                """, c);
+            u.Parameters.AddWithValue(Tokens.Hash(token));
+            u.Parameters.AddWithValue(puestoId);
+            if (await u.ExecuteNonQueryAsync(ct) == 0) throw new ValidationException("No tienes acceso a esa portería.");
+        }
+        if (await DeTokenAsync(token, ct) is { } admin) return admin;
+
+        // Ese edificio ya no está disponible (licencia, usuario o puesto): se vuelve al anterior.
+        await using (var c = await db.AbrirAsync(ct))
+        await using (var v = new NpgsqlCommand(
+            """
+            UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local
+            FROM sesiones_edificio_accesos a
+            WHERE s.token_hash = $1 AND a.token_hash = s.token_hash AND a.puesto_id = $2
+            """, c))
+        {
+            v.Parameters.AddWithValue(Tokens.Hash(token));
+            v.Parameters.AddWithValue(anterior);
+            await v.ExecuteNonQueryAsync(ct);
+        }
+        throw new ValidationException("Ese edificio no está disponible ahora (licencia vencida o usuario desactivado).");
     }
 
     public async Task CerrarSesionAsync(string? token, CancellationToken ct = default)

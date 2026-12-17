@@ -11,7 +11,12 @@
 <body>
 <header class="barra">
   <div class="marca"><span class="logo">ST</span><div><strong id="nombre-edificio">STAT Portería</strong><small id="sync">Panel del administrador</small></div></div>
-  <div id="sesion" hidden><span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button></div>
+  <div id="sesion" hidden>
+    <label class="selector" id="selector" hidden>Edificio
+      <select id="edificio-sel" aria-label="Edificio o portería que estás viendo"></select>
+    </label>
+    <span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button>
+  </div>
 </header>
 
 <main>

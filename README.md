@@ -43,6 +43,9 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
   Bloqueo de 5 minutos tras 5 intentos fallidos. La sesión se corta si el usuario deja de ser administrador, se
   desactiva el puesto o se suspende/vence la licencia.
 - Muestra contadores, visitantes, correspondencia y directorio, y descarga el reporte mensual en Excel.
+- Un administrador de varios edificios (o varias porterías) entra una sola vez: la sesión guarda todos los puestos
+  donde ese usuario es administrador y la contraseña coincide (`sesiones_edificio_accesos`), y un selector arriba
+  cambia cuál se ve (`GET /api/edificio/accesos`, `POST /api/edificio/elegir`). Se muestra la licencia de cada uno.
 - `PorteriaVirtual` arma en el servidor una copia SQLite de solo lectura con los datos sincronizados del puesto y
   usa la misma lógica del núcleo (listas, búsquedas y `ReporteMensual`); se rehace cuando llegan cambios.
 

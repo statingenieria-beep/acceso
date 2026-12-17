@@ -141,6 +141,17 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
 
         // 5: versión del programa de portería de cada puesto (los anteriores a 1.2.0 no la envían).
         "ALTER TABLE puestos ADD COLUMN programa_version text;",
+
+        // 6: un administrador que maneja varios edificios (o varias porterías) entra una vez y elige cuál ver.
+        """
+        CREATE TABLE sesiones_edificio_accesos (
+            token_hash    bytea  NOT NULL REFERENCES sesiones_edificio(token_hash) ON DELETE CASCADE,
+            edificio_id   uuid   NOT NULL REFERENCES edificios(id),
+            puesto_id     uuid   NOT NULL REFERENCES puestos(id),
+            usuario_local bigint NOT NULL,
+            PRIMARY KEY (token_hash, puesto_id)
+        );
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

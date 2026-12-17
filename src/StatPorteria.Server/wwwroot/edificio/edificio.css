@@ -40,3 +40,6 @@ dialog .botones button { margin-top: 0; }
 dialog select { border: 2px solid var(--borde); border-radius: 10px; padding: 9px 11px; font: inherit; background: #fff; }
 dialog label:not(.check) { display: block; margin-top: 10px; }
 .aviso { background: #FDEFD9; color: #8A4B08; border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }
+.selector { display: inline-flex; align-items: center; gap: 8px; margin: 0 14px 0 0; color: #C8D6E5; font-size: 13px; }
+.selector select { border: 1px solid #2E5682; border-radius: 8px; background: #1F4A78; color: #fff; padding: 6px 10px; font: inherit; font-size: 14px; max-width: 280px; }
+#sesion { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

@@ -7,7 +7,7 @@
     <RootNamespace>StatPorteria.Server</RootNamespace>
     <AssemblyName>StatPorteria.Server</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
