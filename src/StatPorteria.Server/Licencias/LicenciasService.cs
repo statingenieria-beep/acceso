@@ -16,7 +16,7 @@ public sealed record Licencia(Guid Id, Guid EdificioId, int Puestos, DateOnly Ve
 public sealed record LicenciaResumen(Guid Id, Guid EdificioId, string Edificio, int Puestos, int PuestosActivos, DateOnly Vence,
     string Estado, string? Nota, DateTime? UltimoContacto);
 
-public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto);
+public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto, string Tipo = "pc");
 
 /// <summary>Edificios, licencias y puestos (PC de portería activados).</summary>
 public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
@@ -77,7 +77,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await using var q = new NpgsqlCommand(
             """
             SELECT l.id, l.edificio_id, l.puestos, l.vence, l.estado, l.nota,
-                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)::int, l.creada
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int, l.creada
             FROM licencias l WHERE l.edificio_id = $1 ORDER BY l.creada DESC
             """, c);
         q.Parameters.AddWithValue(edificioId);
@@ -96,9 +96,9 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await using var q = new NpgsqlCommand(
             """
             SELECT l.id, l.edificio_id, e.nombre, l.puestos,
-                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)::int,
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int,
                    l.vence, l.estado, l.nota,
-                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)
+                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')
             FROM licencias l JOIN edificios e ON e.id = l.edificio_id
             WHERE e.activo
             ORDER BY l.vence, e.nombre
@@ -150,7 +150,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await using var tx = await c.BeginTransactionAsync(ct);
         var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
         await using (var q = new NpgsqlCommand(
-            "SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo", c, tx))
+            "SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo AND tipo <> 'nube'", c, tx))
         {
             q.Parameters.AddWithValue(licenciaId);
             if ((long)(await q.ExecuteScalarAsync(ct))! > puestos)
@@ -185,7 +185,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
 
     /// <summary>
     /// Borra la licencia, sus puestos y lo que esos puestos subieron al servidor (copia de datos, sesiones web y cambios
-    /// pendientes). Los PC que la usaban dejan de sincronizar; sus datos locales no se tocan. El edificio se conserva.
+    /// pendientes, y la portería en la nube con sus celulares). Los PC que la usaban dejan de sincronizar; sus datos locales no se tocan. El edificio se conserva.
     /// </summary>
     public async Task EliminarLicenciaAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
     {
@@ -199,6 +199,8 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
             $"DELETE FROM sesiones_edificio_accesos WHERE puesto_id IN ({Puestos})",
             $"DELETE FROM sesiones_edificio WHERE puesto_id IN ({Puestos})",
             $"DELETE FROM datos_edificio WHERE puesto_id IN ({Puestos})",
+            $"DELETE FROM sesiones_movil WHERE puesto_id IN ({Puestos})",
+            "DELETE FROM porterias_nube WHERE licencia_id = $1",
             "DELETE FROM puestos WHERE licencia_id = $1",
             "DELETE FROM licencias WHERE id = $1",
         ];
@@ -236,13 +238,13 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
     {
         await using var c = await db.AbrirAsync(ct);
         await using var q = new NpgsqlCommand(
-            "SELECT id, licencia_id, nombre, activo, activado, ultimo_contacto FROM puestos WHERE licencia_id = $1 ORDER BY activado", c);
+            "SELECT id, licencia_id, nombre, activo, activado, ultimo_contacto, tipo FROM puestos WHERE licencia_id = $1 AND tipo <> 'nube' ORDER BY activado", c);
         q.Parameters.AddWithValue(licenciaId);
         await using var r = await q.ExecuteReaderAsync(ct);
         var list = new List<Puesto>();
         while (await r.ReadAsync(ct))
             list.Add(new Puesto(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetDateTime(4),
-                r.IsDBNull(5) ? null : r.GetDateTime(5)));
+                r.IsDBNull(5) ? null : r.GetDateTime(5), r.GetString(6)));
         return list;
     }
 
@@ -266,8 +268,13 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
     /// guarda cifrado) y la licencia firmada.
     /// </summary>
     public async Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoAsync(string? codigo, string? nombrePuesto,
+        CancellationToken ct = default) => await ActivarPuestoAsync(codigo, nombrePuesto, "pc", ct);
+
+    /// <summary>Activa un puesto del tipo dado: pc, celular o nube (la portería sin PC que guarda el servidor; no cuenta).</summary>
+    public async Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoAsync(string? codigo, string? nombrePuesto, string tipo,
         CancellationToken ct = default)
     {
+        if (tipo is not ("pc" or "celular" or "nube")) throw new ArgumentOutOfRangeException(nameof(tipo));
         const string Invalido = "El código de activación no es válido.";
         var normal = Tokens.NormalizarCodigo(codigo);
         if (normal.Length != 16) throw new ValidationException(Invalido);
@@ -290,25 +297,26 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         }
         if (estado != "activa" || !edificioActivo) throw new ValidationException("La licencia está suspendida. Comunícate con STAT.");
         if (vence < Hoy()) throw new ValidationException("La licencia está vencida. Comunícate con STAT para renovarla.");
-        await using (var q = new NpgsqlCommand("SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo", c, tx))
+        await using (var q = new NpgsqlCommand("SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo AND tipo <> 'nube'", c, tx))
         {
             q.Parameters.AddWithValue(licenciaId);
-            if ((long)(await q.ExecuteScalarAsync(ct))! >= puestos)
+            if (tipo != "nube" && (long)(await q.ExecuteScalarAsync(ct))! >= puestos)
                 throw new ValidationException($"Esta licencia ya tiene {puestos} puesto(s) activado(s). Pide a STAT ampliarla o desactivar uno.");
         }
 
         var token = Tokens.Nuevo();
         var puestoId = Guid.NewGuid();
         await using (var ins = new NpgsqlCommand(
-            "INSERT INTO puestos(id, licencia_id, nombre, token_hash, ultimo_contacto) VALUES ($1, $2, $3, $4, now())", c, tx))
+            "INSERT INTO puestos(id, licencia_id, nombre, token_hash, ultimo_contacto, tipo) VALUES ($1, $2, $3, $4, now(), $5)", c, tx))
         {
             ins.Parameters.AddWithValue(puestoId);
             ins.Parameters.AddWithValue(licenciaId);
             ins.Parameters.AddWithValue(nombre);
             ins.Parameters.AddWithValue(Tokens.Hash(token));
+            ins.Parameters.AddWithValue(tipo);
             await ins.ExecuteNonQueryAsync(ct);
         }
-        await db.AuditarAsync(c, tx, null, edificioId, "Puesto activado", nombre, ct);
+        await db.AuditarAsync(c, tx, null, edificioId, tipo == "celular" ? "Celular activado" : "Puesto activado", nombre, ct);
         await tx.CommitAsync(ct);
         return (token, await LicenciaDePuestoAsync(token, ct) ?? throw new InvalidOperationException());
     }

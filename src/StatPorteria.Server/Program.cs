@@ -8,6 +8,7 @@ using StatPorteria.Server.Cuentas;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Edificio;
 using StatPorteria.Server.Licencias;
+using StatPorteria.Server.Nube;
 using StatPorteria.Server.Seguridad;
 using StatPorteria.Server.Sincronizacion;
 
@@ -42,6 +43,9 @@ builder.Services.AddSingleton<AdminsEdificio>();
 builder.Services.AddSingleton<PorteriaVirtual>();
 builder.Services.AddSingleton<CambiosWeb>();
 builder.Services.AddSingleton<CuentasService>();
+builder.Services.AddSingleton(new Cofre(claveMaestra));
+builder.Services.AddSingleton<PorteriasNube>();
+builder.Services.AddHostedService<SincronizacionNube>();
 // Los lotes de sincronización son pequeños (sin fotos); se limita el tamaño de cualquier solicitud.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 8 * 1024 * 1024);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
@@ -78,7 +82,7 @@ app.Use(async (ctx, next) =>
     h["X-Content-Type-Options"] = "nosniff";
     h["X-Frame-Options"] = "DENY";
     h["Referrer-Policy"] = "no-referrer";
-    h["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'";
+    h["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'";
     h["Cache-Control"] = ctx.Request.Path.StartsWithSegments("/api") ? "no-store" : "no-cache";
     await next();
 });
@@ -108,6 +112,7 @@ app.UseStaticFiles();
 app.MapApi();
 app.MapApiEdificio();
 app.MapApiCuentas();
+app.MapApiMovil();
 
 app.Run();
 

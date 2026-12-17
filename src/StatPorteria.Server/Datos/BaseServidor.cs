@@ -185,6 +185,25 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
 
         // 9: el dueño de la cuenta abre el panel de sus edificios sin el usuario del programa.
         "ALTER TABLE sesiones_edificio ADD COLUMN cuenta_id uuid REFERENCES cuentas(id) ON DELETE CASCADE;",
+
+        // 10: porterías sin PC. El servidor guarda la portería (porterias_nube, que sincroniza como un puesto "nube" que no
+        // cuenta en la licencia) y cada celular activado es un puesto "celular" que sí cuenta.
+        """
+        ALTER TABLE puestos ADD COLUMN tipo text NOT NULL DEFAULT 'pc' CHECK (tipo IN ('pc', 'celular', 'nube'));
+        CREATE TABLE porterias_nube (
+            id          uuid PRIMARY KEY,
+            licencia_id uuid NOT NULL UNIQUE REFERENCES licencias(id),
+            puesto_id   uuid REFERENCES puestos(id),
+            clave       bytea NOT NULL,
+            creada      timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE sesiones_movil (
+            token_hash    bytea PRIMARY KEY,
+            puesto_id     uuid NOT NULL REFERENCES puestos(id),
+            usuario_local bigint NOT NULL,
+            expira        timestamptz NOT NULL
+        );
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

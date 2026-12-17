@@ -2,6 +2,7 @@ using System.Reflection;
 using StatPorteria.Server.Cuentas;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Licencias;
+using StatPorteria.Server.Nube;
 using StatPorteria.Server.Seguridad;
 using StatPorteria.Server.Sincronizacion;
 
@@ -129,9 +130,11 @@ public static class Api
             return Results.NoContent();
         });
 
-        panel.MapDelete("/licencias/{id:guid}", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
+        panel.MapDelete("/licencias/{id:guid}", async (Guid id, LicenciasService l, PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
         {
+            var porteria = await nube.PorteriaDeLicenciaAsync(id, ct);
             await l.EliminarLicenciaAsync(Actual(ctx), id, ct);
+            if (porteria is { } p) nube.Olvidar(p);
             return Results.NoContent();
         });
 

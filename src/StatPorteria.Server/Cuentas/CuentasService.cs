@@ -166,9 +166,9 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
         await using var q = new NpgsqlCommand(
             """
             SELECT e.id, e.nombre, e.contacto, l.id, l.puestos,
-                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)::int,
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int,
                    l.vence, l.estado,
-                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo)
+                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')
             FROM edificios e LEFT JOIN licencias l ON l.edificio_id = e.id
             WHERE e.cuenta_id = $1 AND e.activo
             ORDER BY lower(e.nombre), e.id, l.vence DESC

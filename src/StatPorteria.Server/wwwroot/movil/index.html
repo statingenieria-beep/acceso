@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1A33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Portería">
+<title>Portería STAT</title>
+<link rel="manifest" href="/movil/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/movil/icono-apple-180.png">
+<link rel="stylesheet" href="/movil/movil.css?v=1.9.4">
+<script src="/movil/movil.js?v=1.9.4" defer></script>
+</head>
+<body>
+<header class="barra">
+  <img class="logo" src="/marca/icono-oscuro.svg" alt="">
+  <div class="titulo"><span class="wm">PORTERÍA<b>STAT</b></span><small id="b-edificio"></small></div>
+  <button id="b-mas" class="icono" type="button" aria-label="Más opciones" hidden>☰</button>
+</header>
+
+<main>
+  <p id="aviso-licencia" class="aviso" role="status" hidden></p>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <!-- Activar este celular con el código de la licencia -->
+  <section id="v-activar" class="vista" hidden>
+    <h1>Activar este celular</h1>
+    <p class="gris">Escribe el código de activación del edificio. Lo encuentras en tu cuenta en porteria.mystatapp.com/edificio o te lo da STAT.</p>
+    <form id="f-activar">
+      <label>Código de activación<input id="a-codigo" required autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="24"></label>
+      <label>Nombre de este celular<input id="a-nombre" required maxlength="60" placeholder="Ej.: Celular portería principal"></label>
+      <div id="a-admin" hidden>
+        <h2>Crea el administrador</h2>
+        <p class="gris">Es la primera vez que se usa la app en este edificio. El administrador crea a los vigilantes y entra al panel web.</p>
+        <label>Usuario<input id="a-usuario" maxlength="30" autocomplete="username" autocapitalize="none"></label>
+        <label>Nombre completo<input id="a-nombre-admin" maxlength="80" autocomplete="name"></label>
+        <label>Contraseña (mínimo 8)<input id="a-clave" type="password" maxlength="128" autocomplete="new-password"></label>
+        <label>Repite la contraseña<input id="a-repetir" type="password" maxlength="128" autocomplete="new-password"></label>
+      </div>
+      <button type="submit" class="grande">Activar</button>
+    </form>
+  </section>
+
+  <!-- Iniciar sesión -->
+  <section id="v-entrar" class="vista" hidden>
+    <h1>Iniciar sesión</h1>
+    <p class="gris" id="e-celular"></p>
+    <form id="f-entrar">
+      <label>Usuario<input id="e-usuario" required maxlength="60" autocomplete="username" autocapitalize="none"></label>
+      <label>Contraseña<input id="e-clave" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <button type="submit" class="grande">Entrar</button>
+    </form>
+  </section>
+
+  <!-- Cambiar contraseña -->
+  <section id="v-clave" class="vista" hidden>
+    <h1>Cambiar contraseña</h1>
+    <p class="gris" id="c-motivo"></p>
+    <form id="f-clave">
+      <label>Contraseña actual<input id="c-actual" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <label>Nueva contraseña<input id="c-nueva" type="password" required maxlength="128" autocomplete="new-password"></label>
+      <label>Repite la nueva<input id="c-repetir" type="password" required maxlength="128" autocomplete="new-password"></label>
+      <button type="submit" class="grande">Guardar</button>
+    </form>
+  </section>
+
+  <!-- Inicio -->
+  <section id="v-inicio" class="vista" hidden>
+    <h1 id="i-saludo">Hola</h1>
+    <div class="contadores">
+      <button type="button" data-ir="visitantes"><strong id="i-dentro">–</strong><span>Visitantes dentro</span></button>
+      <button type="button" data-ir="paquetes"><strong id="i-pend">–</strong><span>Paquetes por entregar</span></button>
+      <div><strong id="i-hoy">–</strong><span>Ingresos hoy</span></div>
+    </div>
+    <button type="button" class="grande" data-ir="ingreso">Registrar ingreso</button>
+    <button type="button" class="grande sec" data-ir="recibir">Recibir paquete</button>
+  </section>
+
+  <!-- Visitantes -->
+  <section id="v-visitantes" class="vista" hidden>
+    <div class="cabecera"><h1>Visitantes</h1><button type="button" class="peq" data-ir="ingreso">+ Ingreso</button></div>
+    <input id="vi-buscar" type="search" placeholder="Buscar nombre, destino o placa" maxlength="100">
+    <label class="check"><input id="vi-dentro" type="checkbox" checked> Solo los que están dentro</label>
+    <ul id="vi-lista" class="tarjetas"></ul>
+  </section>
+
+  <!-- Nuevo ingreso -->
+  <section id="v-ingreso" class="vista" hidden>
+    <h1>Registrar ingreso</h1>
+    <form id="f-ingreso">
+      <label>Cédula (opcional)<input id="n-cedula" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+      <p id="n-cedula-info" class="gris peq" hidden></p>
+      <label>Nombres<input id="n-nombres" required maxlength="60" autocomplete="off"></label>
+      <label>Apellidos<input id="n-apellidos" maxlength="60" autocomplete="off"></label>
+      <label>Apartamento u oficina<input id="n-filtro" type="search" placeholder="Buscar…" autocomplete="off"></label>
+      <select id="n-destino" required aria-label="Apartamento u oficina"></select>
+      <label>Persona visitada<select id="n-contacto"></select></label>
+      <label class="check"><input id="n-autorizo" type="checkbox" checked> La persona visitada autorizó el ingreso</label>
+      <label id="n-autorizador-l" hidden>¿Quién autorizó?<input id="n-autorizador" maxlength="80"></label>
+      <label class="check"><input id="n-vehiculo" type="checkbox"> Entra con vehículo</label>
+      <label id="n-placa-l" hidden>Placa<input id="n-placa" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+      <div class="foto">
+        <img id="n-foto-vista" alt="Foto del visitante" hidden>
+        <label class="boton sec">Tomar foto<input id="n-foto" type="file" accept="image/*" capture="environment" hidden></label>
+      </div>
+      <button type="submit" class="grande">Registrar ingreso</button>
+      <button type="button" class="grande sec" data-ir="visitantes">Cancelar</button>
+    </form>
+  </section>
+
+  <!-- Paquetes -->
+  <section id="v-paquetes" class="vista" hidden>
+    <div class="cabecera"><h1>Paquetes</h1><button type="button" class="peq" data-ir="recibir">+ Recibir</button></div>
+    <input id="pa-buscar" type="search" placeholder="Buscar destino, destinatario o guía" maxlength="100">
+    <label class="check"><input id="pa-pend" type="checkbox" checked> Solo por entregar</label>
+    <ul id="pa-lista" class="tarjetas"></ul>
+  </section>
+
+  <!-- Recibir paquete -->
+  <section id="v-recibir" class="vista" hidden>
+    <h1>Recibir paquete</h1>
+    <form id="f-recibir">
+      <label>Apartamento u oficina<input id="r-filtro" type="search" placeholder="Buscar…" autocomplete="off"></label>
+      <select id="r-destino" required aria-label="Apartamento u oficina"></select>
+      <label>Destinatario<select id="r-contacto" required></select></label>
+      <label>Remitente o transportadora<input id="r-remitente" maxlength="100"></label>
+      <label>Descripción<input id="r-descripcion" required maxlength="160" placeholder="Ej.: Caja mediana"></label>
+      <label>Número de guía (opcional)<input id="r-guia" maxlength="60" autocomplete="off"></label>
+      <button type="submit" class="grande">Guardar</button>
+      <button type="button" class="grande sec" data-ir="paquetes">Cancelar</button>
+    </form>
+  </section>
+
+  <!-- Más -->
+  <section id="v-mas" class="vista" hidden>
+    <h1>Más opciones</h1>
+    <p><strong id="m-nombre"></strong><br><span class="gris" id="m-rol"></span></p>
+    <button type="button" class="grande sec" id="m-usuarios" data-ir="usuarios" hidden>Usuarios</button>
+    <button type="button" class="grande sec" id="m-clave">Cambiar mi contraseña</button>
+    <button type="button" class="grande sec" id="m-salir">Cerrar sesión</button>
+    <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
+  </section>
+
+  <!-- Usuarios (administrador) -->
+  <section id="v-usuarios" class="vista" hidden>
+    <h1>Usuarios</h1>
+    <ul id="u-lista" class="tarjetas"></ul>
+    <form id="f-usuario">
+      <h2>Nuevo usuario</h2>
+      <label>Usuario<input id="u-usuario" required maxlength="30" autocapitalize="none" autocomplete="off"></label>
+      <label>Nombre completo<input id="u-nombre" required maxlength="80" autocomplete="off"></label>
+      <label>Rol<select id="u-rol"><option value="2">Vigilante / portería</option><option value="1">Administrador</option></select></label>
+      <label>Contraseña temporal<input id="u-clave" required maxlength="128" autocomplete="off"></label>
+      <p class="gris peq">La persona la cambia la primera vez que entra.</p>
+      <button type="submit" class="grande">Crear usuario</button>
+    </form>
+  </section>
+</main>
+
+<nav id="menu" class="menu" hidden>
+  <button type="button" data-ir="inicio">Inicio</button>
+  <button type="button" data-ir="visitantes">Visitantes</button>
+  <button type="button" data-ir="paquetes">Paquetes</button>
+  <button type="button" data-ir="mas">Más</button>
+</nav>
+
+<dialog id="d-entregar">
+  <form method="dialog" id="f-entregar">
+    <h2>Entregar paquete</h2>
+    <p class="gris" id="d-entregar-info"></p>
+    <label>¿Quién recibe?<input id="d-recibe" required maxlength="100"></label>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Entregar</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-aviso">
+  <form method="dialog" id="f-aviso">
+    <h2>Avisar al destinatario</h2>
+    <p class="gris" id="d-aviso-info"></p>
+    <div id="d-aviso-canales" class="canales"></div>
+    <p class="gris peq">Se abre WhatsApp o el correo con el mensaje listo. Envíalo y vuelve aquí para confirmar.</p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cerrar</button><button type="submit" id="d-aviso-ok" disabled>Ya lo envié</button></div>
+  </form>
+</dialog>
+</body>
+</html>
