@@ -25,10 +25,24 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $version = (Select-Xml -Path src/StatPorteria.App/StatPorteria.App.csproj -XPath "//Version").Node.InnerText
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; }
+          & $iscc "/DVersion=$version" "/DOrigen=..\publish" instalador\PorteriaSTAT.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - uses: actions/upload-artifact@v5
         with:
           name: STAT-Porteria-win-x64
           path: publish/
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: STAT-Porteria-Instalador
+          path: instalador/salida/Instalar-Porteria-STAT.exe
 
   servidor:
     needs: build
@@ -59,15 +73,15 @@ jobs:
           STAT_TEST_PG: Host=localhost;Username=stat;Password=stat-pruebas;Database=postgres
         run: dotnet test tests/StatPorteria.Server.Tests -c Release
 
-      - name: Programa de portería para descargar desde la web
+      - name: Instalador del programa para descargar desde la web
         uses: actions/download-artifact@v5
         with:
-          name: STAT-Porteria-win-x64
+          name: STAT-Porteria-Instalador
           path: programa
 
       - name: Imagen Docker para el NAS
         run: |
-          cp "programa/STAT Porteria.exe" descargas/STAT-Porteria.exe
+          cp programa/Instalar-Porteria-STAT.exe descargas/Instalar-Porteria-STAT.exe
           docker build -f src/StatPorteria.Server/Dockerfile -t stat-porteria-servidor:latest .
           mkdir -p imagen
           docker save stat-porteria-servidor:latest -o imagen/stat-porteria-servidor.tar

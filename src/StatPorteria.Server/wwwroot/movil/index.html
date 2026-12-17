@@ -10,8 +10,8 @@
 <link rel="manifest" href="/movil/manifest.webmanifest">
 <link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/movil/icono-apple-180.png">
-<link rel="stylesheet" href="/movil/movil.css?v=1.9.4">
-<script src="/movil/movil.js?v=1.9.4" defer></script>
+<link rel="stylesheet" href="/movil/movil.css?v=1.9.5">
+<script src="/movil/movil.js?v=1.9.5" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -105,6 +105,8 @@
         <img id="n-foto-vista" alt="Foto del visitante" hidden>
         <label class="boton sec">Tomar foto<input id="n-foto" type="file" accept="image/*" capture="environment" hidden></label>
       </div>
+      <label class="check"><input id="n-datos" type="checkbox" required> El visitante conoce el aviso de privacidad y autoriza el uso de sus datos</label>
+      <button type="button" class="enlace" id="n-ver-aviso">Ver aviso de privacidad</button>
       <button type="submit" class="grande">Registrar ingreso</button>
       <button type="button" class="grande sec" data-ir="visitantes">Cancelar</button>
     </form>
@@ -182,6 +184,13 @@
     <div id="d-aviso-canales" class="canales"></div>
     <p class="gris peq">Se abre WhatsApp o el correo con el mensaje listo. Envíalo y vuelve aquí para confirmar.</p>
     <div class="botones"><button type="button" class="sec" data-cerrar>Cerrar</button><button type="submit" id="d-aviso-ok" disabled>Ya lo envié</button></div>
+  </form>
+</dialog>
+<dialog id="d-privacidad">
+  <form method="dialog">
+    <h2>Aviso de privacidad</h2>
+    <p id="d-privacidad-texto" class="aviso-texto"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cerrar</button><button type="submit" id="d-privacidad-ok">Autoriza</button></div>
   </form>
 </dialog>
 </body>

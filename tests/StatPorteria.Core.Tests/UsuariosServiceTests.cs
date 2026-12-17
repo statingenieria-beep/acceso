@@ -142,7 +142,7 @@ public sealed class UsuariosServiceTests : IDisposable
 
         var vis = new VisitasService(_t.Db, _t.Vigilante);
         var v = vis.RegistrarIngreso(new NuevoIngreso
-        {
+        { AceptoDatos = true,
             Nombres = "Luis", PlaceId = apto.Id, AutorizoVisitado = false, Autorizador = "Administración",
         });
         Assert.Equal("vigilante", v.RegistroIngreso);
@@ -156,7 +156,7 @@ public sealed class UsuariosServiceTests : IDisposable
         Assert.Equal("vigilante", e.EntregadoPor);
 
         var prueba = vis.RegistrarIngreso(new NuevoIngreso
-        {
+        { AceptoDatos = true,
             Nombres = "Prueba", PlaceId = apto.Id, Autorizador = "Administración", EsPrueba = true,
         });
         Assert.Throws<ValidationException>(() => vis.EliminarPrueba(prueba.Id));

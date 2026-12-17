@@ -39,7 +39,7 @@ public class SincronizacionTests : IDisposable
     private Task Activar() => _sync.ActivarAsync(_t.Admin, "192.168.1.50:8090", "ABCD-EFGH-JKLM-NPQR", "Portería principal", _ => _servidor);
 
     private Visita Ingreso() => new VisitasService(_t.Db, _t.Vigilante).RegistrarIngreso(new NuevoIngreso
-    {
+    { AceptoDatos = true,
         Documento = "1.020.304.050", Nombres = "Carlos", Apellidos = "Rojas", PlaceId = _apto.Id, ContactId = _ana.Id,
         AutorizoVisitado = true, FotoJpg = [0xFF, 0xD8, 0xFF, 0xD9],
     });

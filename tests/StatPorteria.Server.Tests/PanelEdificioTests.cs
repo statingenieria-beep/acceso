@@ -49,7 +49,7 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         var apto = dir.GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "Torre 1 - 101" });
         var ana = dir.GuardarContacto(new Contact { PlaceId = apto.Id, Kind = ContactKind.Residente, FullName = "Luisa Gómez", Phone = "3001234567", WhatsAppOptIn = true });
         new VisitasService(db, admin).RegistrarIngreso(new NuevoIngreso
-        {
+        { AceptoDatos = true,
             Documento = "1.020.304.050", Nombres = "Carlos", Apellidos = "Rojas", PlaceId = apto.Id, ContactId = ana.Id,
             AutorizoVisitado = true, ConVehiculo = true, Placa = "ABC123",
         });
@@ -112,7 +112,7 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         var yo = await c.GetFromJsonAsync<JsonElement>("/api/edificio/yo");
         Assert.Equal("Ana Administradora", yo.GetProperty("nombre").GetString());
         // Sin el programa en el servidor, la descarga avisa (en la imagen del NAS sí está).
-        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "descargas", "STAT-Porteria.exe")))
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "descargas", Cuentas.ApiCuentas.ArchivoPrograma)))
             Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/edificio/descargar")).StatusCode);
 
         var resumen = await c.GetFromJsonAsync<JsonElement>("/api/edificio/resumen");

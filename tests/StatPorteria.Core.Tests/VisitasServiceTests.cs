@@ -28,6 +28,7 @@ public class VisitasServiceTests : IDisposable
 
     private NuevoIngreso Ingreso(string? doc = "1.020.304.050") => new()
     {
+        AceptoDatos = true,
         Documento = doc,
         Nombres = "Carlos",
         Apellidos = "Rojas",
@@ -50,6 +51,23 @@ public class VisitasServiceTests : IDisposable
         Assert.False(salida.Dentro);
         Assert.Equal(0, _v.ContarDentro());
         Assert.Throws<ValidationException>(() => _v.RegistrarSalida(v.Id));
+    }
+
+    [Fact]
+    public void Sin_autorizacion_de_datos_no_registra_y_con_ella_queda_guardada()
+    {
+        var ex = Assert.Throws<ValidationException>(() => _v.RegistrarIngreso(Ingreso() with { AceptoDatos = false }));
+        Assert.Contains("aviso de privacidad", ex.Message);
+        Assert.Equal(0, _v.ContarDentro());
+
+        var v = _v.RegistrarIngreso(Ingreso());
+        using var c = _t.Db.Abrir();
+        using var q = c.CreateCommand();
+        q.CommandText = "SELECT data_consent FROM visits WHERE id = $id";
+        q.Parameters.AddWithValue("$id", v.Id);
+        Assert.Equal(1L, q.ExecuteScalar());
+        Assert.Contains("Ley", AvisoPrivacidad.FaltaAutorizacion);
+        Assert.Contains("Torres del Parque", AvisoPrivacidad.Texto("Torres del Parque"));
     }
 
     [Fact]

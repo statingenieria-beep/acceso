@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Mi edificio</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/estilos.css?v=1.9.4">
-<link rel="stylesheet" href="edificio.css?v=1.9.4">
-<script src="edificio.js?v=1.9.4" defer></script>
-<script src="cuenta.js?v=1.9.4" defer></script>
+<link rel="stylesheet" href="/estilos.css?v=1.9.5">
+<link rel="stylesheet" href="edificio.css?v=1.9.5">
+<script src="edificio.js?v=1.9.5" defer></script>
+<script src="cuenta.js?v=1.9.5" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -84,7 +84,7 @@
         <h2>Cómo empezar</h2>
         <ol>
           <li>Crea tu edificio abajo. Recibes un <strong>código de activación</strong> y 30 días de prueba.</li>
-          <li>Descarga el programa e instálalo en el PC de la portería. <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar programa</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
+          <li>Descarga el instalador y ábrelo en el PC de la portería (crea el acceso directo en el escritorio). <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar instalador</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
           <li>En el programa, abre <strong>Servidor y nube</strong> y escribe la dirección <code id="cta-url"></code> y el código de activación.</li>
           <li>Cuando el programa ya tenga su administrador, usa <strong>Ver datos</strong> en tu edificio para ver visitas, correspondencia, directorio y reportes, sin otra contraseña.</li>
         </ol>
@@ -166,7 +166,11 @@
       </form>
       <h2 class="separado-arriba">Programa de portería</h2>
       <p class="gris">Para instalarlo en otro PC de portería o reinstalarlo. Al abrirlo, en <strong>Servidor y nube</strong> se escribe la dirección de esta página y el código de activación.</p>
-      <a class="boton" href="/api/edificio/descargar">Descargar programa</a>
+      <a class="boton" href="/api/edificio/descargar">Descargar instalador</a>
+      <h2 class="separado-arriba">Datos personales (Ley 1581)</h2>
+      <p class="gris">Antes de registrar a un visitante, la portería le informa el aviso de privacidad y marca su autorización. Imprime el aviso y ponlo a la vista en la portería.</p>
+      <a class="boton sec" id="enlace-aviso" href="/privacidad/aviso.html" target="_blank" rel="noopener">Imprimir aviso para la portería</a>
+      <a class="boton sec" href="/privacidad/" target="_blank" rel="noopener">Ver política de tratamiento</a>
     </div>
   </section>
 </main>

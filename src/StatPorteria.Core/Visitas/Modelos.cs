@@ -10,6 +10,8 @@ public sealed record NuevoIngreso
     public long? ContactId { get; init; }
     /// <summary>true cuando la persona visitada confirmó (por llamada o WhatsApp).</summary>
     public bool AutorizoVisitado { get; init; }
+    /// <summary>Ley 1581: el visitante conoció el aviso de privacidad y autorizó el uso de sus datos.</summary>
+    public bool AceptoDatos { get; init; }
     /// <summary>Nombre de quien autorizó cuando no fue la persona visitada.</summary>
     public string? Autorizador { get; init; }
     public bool ConVehiculo { get; init; }

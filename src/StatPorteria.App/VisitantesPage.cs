@@ -33,6 +33,8 @@ internal sealed class VisitantesPage : UserControl
     private readonly TextBox _placa = new() { Width = 140, MaxLength = 10, CharacterCasing = CharacterCasing.Upper, Enabled = false, PlaceholderText = "Placa" };
     private readonly PictureBox _foto = new() { Size = new Size(120, 90), SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Pale };
     private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Ui.Gris };
+    private readonly CheckBox _aceptoDatos = new() { Text = AvisoPrivacidad.Casilla, AutoSize = true, MaximumSize = new Size(360, 0) };
+    private readonly BaseDeDatos _db;
     private byte[]? _fotoJpg;
 
     // Lista
@@ -52,6 +54,7 @@ internal sealed class VisitantesPage : UserControl
     public VisitantesPage(BaseDeDatos db, Usuario usuario)
     {
         _usuario = usuario;
+        _db = db;
         _visitas = new VisitasService(db, usuario);
         _directorio = new DirectorioService(db, usuario);
         BackColor = Ui.Fondo;
@@ -115,7 +118,7 @@ internal sealed class VisitantesPage : UserControl
             Ui.Paso(1, "¿Quién es?"),
             Ui.Etiqueta("Cédula (opcional) · Enter para consultar", 0), fila, _cedulaInfo,
             Ui.Etiqueta("Nombres *"), _nombres,
-            Ui.Etiqueta("Apellidos (obligatorio con cédula)"), _apellidos));
+            Ui.Etiqueta("Apellidos (obligatorio con cédula)"), _apellidos, Privacidad()));
 
         p.Controls.Add(Ui.Seccion(AnchoTarjeta,
             Ui.Paso(2, "¿A dónde va?"),
@@ -162,6 +165,28 @@ internal sealed class VisitantesPage : UserControl
     }
 
     private const int AnchoTarjeta = 400;
+
+    /// <summary>Ley 1581: casilla de autorización y botón para mostrarle el aviso al visitante.</summary>
+    private Control Privacidad()
+    {
+        var caja = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 10, 0, 0), BackColor = Color.White };
+        _aceptoDatos.Margin = new Padding(0, 0, 0, 2);
+        caja.Controls.Add(_aceptoDatos);
+        var ver = new LinkLabel { Text = "Ver aviso de privacidad", AutoSize = true, Margin = new Padding(18, 0, 0, 0), LinkColor = Ui.Blue };
+        ver.LinkClicked += (_, _) => MostrarAviso();
+        caja.Controls.Add(ver);
+        return caja;
+    }
+
+    private void MostrarAviso()
+    {
+        string? edificio = null;
+        try { edificio = new StatPorteria.Core.Sincronizacion.SincronizacionService(_db).ObtenerEstado().Licencia?.Edificio; }
+        catch (Exception) { /* sin activar: aviso genérico */ }
+        if (MessageBox.Show(this, AvisoPrivacidad.Texto(edificio) + "\n\n¿El visitante autoriza el uso de sus datos?", "Aviso de privacidad",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            _aceptoDatos.Checked = true;
+    }
 
     /// <summary>Abre un ingreso nuevo desde Inicio, consultando la cédula si viene escaneada.</summary>
     public void NuevoIngreso(string? cedula)
@@ -375,6 +400,7 @@ internal sealed class VisitantesPage : UserControl
             PlaceId = destino.Id,
             ContactId = (_visitado.SelectedItem as Contact)?.Id,
             AutorizoVisitado = _autorizoVisitado.Checked,
+            AceptoDatos = _aceptoDatos.Checked,
             Autorizador = _autorizador.Text,
             ConVehiculo = _vehiculo.Checked,
             Placa = _placa.Text,
@@ -413,6 +439,7 @@ internal sealed class VisitantesPage : UserControl
         _destino.SelectedIndex = -1;
         _destino.Text = "";
         _autorizoVisitado.Checked = false;
+        _aceptoDatos.Checked = false;
         _autorizador.Clear();
         _vehiculo.Checked = false;
         _placa.Clear();

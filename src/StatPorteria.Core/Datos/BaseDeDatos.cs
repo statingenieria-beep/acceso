@@ -237,6 +237,9 @@ public sealed class BaseDeDatos
 
         // 8: estado de la licencia que no se borra al desvincular el PC (inicio de la prueba, reloj más alto visto).
         "CREATE TABLE license_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+
+        // 9: Ley 1581: cada ingreso guarda que el visitante conoció el aviso de privacidad y autorizó el uso de sus datos.
+        "ALTER TABLE visits ADD COLUMN data_consent INTEGER NOT NULL DEFAULT 0;",
     ];
 
     public static int VersionEsquema => Migraciones.Length;

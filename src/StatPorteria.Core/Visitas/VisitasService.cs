@@ -40,6 +40,7 @@ public sealed class VisitasService
     public Visita RegistrarIngreso(NuevoIngreso n)
     {
         new ControlLicencia(_db).ExigirRegistro();
+        if (!n.AceptoDatos) throw new ValidationException(AvisoPrivacidad.FaltaAutorizacion);
         var doc = ReglasVisita.Documento(n.Documento);
         var nombres = ReglasVisita.Nombres(n.Nombres, "los nombres del visitante", required: true);
         var apellidos = ReglasVisita.Nombres(n.Apellidos, "los apellidos del visitante", required: false);
@@ -110,8 +111,8 @@ public sealed class VisitasService
             var id = (long)Sql.Scalar(c, tx,
                 """
                 INSERT INTO visits(visitor_id, document, doc_mask, doc_enc, given_names, family_names, name_key, place_id,
-                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at, created_by)
-                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at, $u) RETURNING id
+                                   contact_id, authorized_by, host_authorized, plate, photo, is_test, entered_at, created_by, data_consent)
+                VALUES ($v, $d, $m, $e, $g, $f, $k, $p, $c, $a, $ha, $pl, $ph, $t, $at, $u, 1) RETURNING id
                 """,
                 ("$v", visitorId), ("$d", huella), ("$m", mascara), ("$e", cifrado), ("$g", nombres), ("$f", apellidos),
                 ("$k", TextKeys.Key(nombres + " " + apellidos)), ("$p", place.Id), ("$c", contact?.Id),

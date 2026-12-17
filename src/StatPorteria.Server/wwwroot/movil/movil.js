@@ -281,6 +281,15 @@ $('n-filtro').addEventListener('input', () => { llenarDestinos($('n-destino'), $
 $('n-destino').addEventListener('change', contactosIngreso);
 $('n-contacto').addEventListener('change', actualizarAutorizo);
 $('n-autorizo').addEventListener('change', actualizarAutorizo);
+$('n-ver-aviso').addEventListener('click', async () => {
+  try {
+    const r = await api('GET', '/p/privacidad');
+    $('d-privacidad-texto').textContent = r.texto;
+    $('d-privacidad').showModal();
+  } catch (e) { error(e.message); }
+});
+$('d-privacidad-ok').addEventListener('click', () => { $('n-datos').checked = true; });
+
 $('n-vehiculo').addEventListener('change', () => { $('n-placa-l').hidden = !$('n-vehiculo').checked; });
 
 $('n-cedula').addEventListener('change', () => intentar(async () => {
@@ -328,6 +337,7 @@ $('f-ingreso').addEventListener('submit', (ev) => {
       placeId: Number($('n-destino').value), contactId: $('n-contacto').value ? Number($('n-contacto').value) : null,
       autorizoVisitado: $('n-autorizo').checked, autorizador: $('n-autorizo').checked ? null : $('n-autorizador').value,
       conVehiculo: $('n-vehiculo').checked, placa: $('n-vehiculo').checked ? $('n-placa').value : null, foto: fotoIngreso,
+      aceptoDatos: $('n-datos').checked,
     });
     listo(`Ingreso de ${r.visitante} a ${r.destino}`);
     $('vi-dentro').checked = true;
