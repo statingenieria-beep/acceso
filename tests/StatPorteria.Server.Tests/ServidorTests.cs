@@ -86,6 +86,19 @@ public sealed class ServidorTests(ServidorFixture f)
         Assert.Equal("ok", r.GetProperty("estado").GetString());
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/edificio/")]
+    public async Task Las_paginas_piden_estilos_y_scripts_de_esta_version(string pagina)
+    {
+        // Así el navegador no se queda con archivos de una versión anterior después de actualizar el NAS.
+        var version = (await f.Cliente().GetFromJsonAsync<JsonElement>("/salud")).GetProperty("version").GetString();
+        var html = await f.Cliente().GetStringAsync(pagina);
+        var recursos = System.Text.RegularExpressions.Regex.Matches(html, "(?:href|src)=\"([^\"]+\\.(?:css|js)[^\"]*)\"");
+        Assert.NotEmpty(recursos);
+        Assert.All(recursos, m => Assert.EndsWith("?v=" + version, m.Groups[1].Value));
+    }
+
     [Fact]
     public async Task Panel_exige_sesion_y_cabecera_anti_csrf()
     {
