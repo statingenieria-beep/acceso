@@ -63,7 +63,7 @@ jobs:
           docker build -f src/StatPorteria.Server/Dockerfile -t stat-porteria-servidor:latest .
           mkdir -p imagen
           docker save stat-porteria-servidor:latest -o imagen/stat-porteria-servidor.tar
-          cp servidor/docker-compose.yml servidor/INSTALAR.md imagen/
+          cp servidor/docker-compose.yml servidor/INSTALAR.md servidor/tunel-cloudflare.yml servidor/TUNEL-CLOUDFLARE.md imagen/
 
       - uses: actions/upload-artifact@v5
         with:

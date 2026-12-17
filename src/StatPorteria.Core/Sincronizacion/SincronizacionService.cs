@@ -106,7 +106,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
         catch (RechazoServidorException e) { throw new ValidationException(e.Message); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            throw new ValidationException("No se pudo conectar con el servidor. Revisa la dirección y que el PC esté en la misma red.");
+            throw new ValidationException("No se pudo conectar con el servidor. Revisa la dirección y la conexión a internet o a la red.");
         }
 
         var datos = VerificadorLicencia.Leer(pem, respuesta.Licencia)
@@ -366,11 +366,21 @@ public sealed class SincronizacionService(BaseDeDatos db)
     {
         var t = (url ?? "").Trim().TrimEnd('/');
         if (t.Length == 0) throw new ValidationException("Escribe la dirección del servidor, por ejemplo http://192.168.1.50:8090");
-        if (!t.Contains("://", StringComparison.Ordinal)) t = "http://" + t;
+        // Sin "http(s)://": las direcciones de la red local van por http y los dominios de internet por https.
+        if (!t.Contains("://", StringComparison.Ordinal)) t = (EsLocal(t) ? "http://" : "https://") + t;
         if (!Uri.TryCreate(t, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
             || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) || uri.Query.Length > 0)
             throw new ValidationException("La dirección del servidor no es válida. Ejemplo: http://192.168.1.50:8090");
         return uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+    }
+
+    private static bool EsLocal(string direccion)
+    {
+        var host = direccion.Split('/', 2)[0];
+        var dosPuntos = host.LastIndexOf(':');
+        if (dosPuntos > 0 && !host.EndsWith(']')) host = host[..dosPuntos];
+        return System.Net.IPAddress.TryParse(host.Trim('[', ']'), out _) || !host.Contains('.')
+            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase);
     }
 
     private DatosLicencia? LicenciaGuardada(Dictionary<string, string?> ajustes)

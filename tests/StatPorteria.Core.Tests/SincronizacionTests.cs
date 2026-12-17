@@ -242,6 +242,9 @@ public class SincronizacionTests : IDisposable
     [InlineData("192.168.1.50:8090", "http://192.168.1.50:8090")]
     [InlineData(" https://porteria.stat.co/ ", "https://porteria.stat.co")]
     [InlineData("http://nas.local:8090", "http://nas.local:8090")]
+    [InlineData("porteria.mystatapp.com", "https://porteria.mystatapp.com")]
+    [InlineData("nas.local:8090", "http://nas.local:8090")]
+    [InlineData("nas:8090", "http://nas:8090")]
     public void Normaliza_direcciones(string entrada, string esperada) =>
         Assert.Equal(esperada, SincronizacionService.NormalizarUrl(entrada));
 

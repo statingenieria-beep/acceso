@@ -1,0 +1,13 @@
+# STAT Portería · túnel de Cloudflare (proyecto aparte en Container Manager: "stat-tunel").
+# Publica el servidor del NAS en internet sin abrir puertos en el router.
+# Antes de crear el proyecto, reemplaza PEGA-AQUI-EL-TOKEN por el token que muestra Cloudflare
+# (ver TUNEL-CLOUDFLARE.md). El token es como una contraseña: no lo compartas ni lo subas a GitHub.
+name: stat-tunel
+
+services:
+  tunel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # Red del NAS: así el túnel llega al servidor en localhost:8090.
+    network_mode: host
+    command: tunnel --no-autoupdate run --token PEGA-AQUI-EL-TOKEN

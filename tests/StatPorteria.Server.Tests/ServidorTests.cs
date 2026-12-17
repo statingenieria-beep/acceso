@@ -49,6 +49,37 @@ public sealed class ServidorTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Desde_internet_solo_se_abre_lo_de_edificios_y_porterias()
+    {
+        var op = await f.OperadorAsync();
+        var c = f.Cliente();
+        c.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.7");
+        op.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.7");
+
+        // El panel de STAT no responde desde internet, ni siquiera con sesión iniciada.
+        Assert.Equal(HttpStatusCode.NotFound, (await op.GetAsync("/api/edificios")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/sesion", new { usuario = "x", clave = "y" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/configurar", new { usuario = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/app.js")).StatusCode);
+        var raiz = await f.Fabrica.CreateClient(new() { AllowAutoRedirect = false }).SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, "/") { Headers = { { "CF-Connecting-IP", "203.0.113.7" } } });
+        Assert.Equal(HttpStatusCode.Redirect, raiz.StatusCode);
+        Assert.Equal("/edificio/", raiz.Headers.Location?.OriginalString);
+
+        // Lo del edificio y los PC de portería sí, con HSTS.
+        var salud = await c.GetAsync("/salud");
+        Assert.Equal(HttpStatusCode.OK, salud.StatusCode);
+        Assert.True(salud.Headers.Contains("Strict-Transport-Security"));
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/edificio/")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/estilos.css")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/licencia/clave-publica")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/api/edificio/yo")).StatusCode);
+
+        // En la red local el panel de STAT sigue normal.
+        Assert.Equal(HttpStatusCode.OK, (await (await f.OperadorAsync()).GetAsync("/api/edificios")).StatusCode);
+    }
+
+    [Fact]
     public async Task Salud_responde()
     {
         var r = await f.Cliente().GetFromJsonAsync<JsonElement>("/salud");
