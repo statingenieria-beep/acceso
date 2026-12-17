@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Mi edificio</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/estilos.css?v=1.8.3">
-<link rel="stylesheet" href="edificio.css?v=1.8.3">
-<script src="edificio.js?v=1.8.3" defer></script>
-<script src="cuenta.js?v=1.8.3" defer></script>
+<link rel="stylesheet" href="/estilos.css?v=1.8.4">
+<link rel="stylesheet" href="edificio.css?v=1.8.4">
+<script src="edificio.js?v=1.8.4" defer></script>
+<script src="cuenta.js?v=1.8.4" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -17,7 +17,7 @@
     <label class="selector" id="selector" hidden>Edificio
       <select id="edificio-sel" aria-label="Edificio o portería que estás viendo"></select>
     </label>
-    <span id="quien"></span><button id="salir" class="sec">Cerrar sesión</button>
+    <span id="quien"></span><button id="ir-cuenta" class="sec" hidden>Mi cuenta</button><button id="salir" class="sec">Cerrar sesión</button>
   </div>
 </header>
 
@@ -86,7 +86,7 @@
           <li>Crea tu edificio abajo. Recibes un <strong>código de activación</strong> y 30 días de prueba.</li>
           <li>Descarga el programa e instálalo en el PC de la portería. <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar programa</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
           <li>En el programa, abre <strong>Servidor y nube</strong> y escribe la dirección <code id="cta-url"></code> y el código de activación.</li>
-          <li>Para ver los datos del edificio aquí, entra con el usuario administrador que creaste en el programa.</li>
+          <li>Cuando el programa ya tenga su administrador, usa <strong>Ver datos</strong> en tu edificio para ver visitas, correspondencia, directorio y reportes, sin otra contraseña.</li>
         </ol>
       </div>
 

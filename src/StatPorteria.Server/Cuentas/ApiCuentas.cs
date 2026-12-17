@@ -104,6 +104,17 @@ public static class ApiCuentas
             return Results.Ok(new { edificio, codigo });
         });
 
+        // El dueño de la cuenta abre el panel del edificio (visitas, correspondencia, directorio, reporte) sin otra clave.
+        g.MapPost("/edificios/{id:guid}/panel", async (Guid id, Edificio.AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
+        {
+            var cuenta = Actual(ctx);
+            if (cuenta.Estado != "aprobada")
+                return Results.Json(new { error = "Tu cuenta aún está en revisión." }, statusCode: StatusCodes.Status403Forbidden);
+            var (admin, token) = await admins.IniciarDesdeCuentaAsync(cuenta.Id, id, ct);
+            Edificio.ApiEdificio.PonerCookie(ctx, token);
+            return Results.Ok(new { admin.Edificio });
+        });
+
         g.MapPost("/licencias/{id:guid}/codigo", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(new { codigo = await cuentas.NuevoCodigoAsync(Actual(ctx), id, ct) }));
 

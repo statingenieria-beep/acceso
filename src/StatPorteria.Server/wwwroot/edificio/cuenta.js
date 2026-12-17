@@ -50,6 +50,7 @@ async function mostrarCuenta() {
   $('vista-cuenta').hidden = false;
   $('sesion').hidden = false;
   $('selector').hidden = true;
+  $('ir-cuenta').hidden = true;
   $('quien').textContent = c.nombre;
   $('nombre-edificio').textContent = 'Mi cuenta';
   $('sync').textContent = c.empresa ? `${c.empresa} · ${c.correo}` : c.correo;
@@ -88,6 +89,13 @@ async function cargarEdificiosCuenta() {
     const li = el('li');
     li.append(celda(e.nombre, e.direccion || ''));
     if (e.licencias.length === 0) li.append(celda('Sin licencia', 'Comunícate con STAT'));
+    const ver = el('button', 'Ver datos', 'peq sinmargen');
+    ver.title = 'Visitas, correspondencia, directorio y reportes de este edificio';
+    ver.addEventListener('click', () => accionCuenta(async () => {
+      await apiCuenta('POST', `/edificios/${e.id}/panel`);
+      $('cta-codigo').hidden = true;
+      await mostrarPanel();
+    }));
     for (const l of e.licencias) {
       const [texto, color] = textoLicenciaCuenta(l);
       const d = el('div');
@@ -105,6 +113,9 @@ async function cargarEdificiosCuenta() {
       acciones.append(b);
       li.append(acciones);
     }
+    const caja = el('div', null, 'acciones');
+    caja.append(ver);
+    li.append(caja);
     ul.append(li);
   }
   if (edificios.length === 0) {

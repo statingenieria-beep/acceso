@@ -9,7 +9,8 @@ using StatPorteria.Server.Seguridad;
 namespace StatPorteria.Server.Edificio;
 
 /// <summary>Administrador de un edificio con sesión iniciada en el panel web.</summary>
-public sealed record AdminEdificio(Guid EdificioId, string Edificio, Guid PuestoId, long UsuarioLocal, string Usuario, string Nombre)
+public sealed record AdminEdificio(Guid EdificioId, string Edificio, Guid PuestoId, long UsuarioLocal, string Usuario, string Nombre,
+    bool DesdeCuenta = false)
 {
     /// <summary>El mismo usuario, tal como lo entiende el núcleo del programa.</summary>
     public Usuario ComoUsuario => new(UsuarioLocal, Usuario, Nombre, Rol.Administrador);
@@ -98,13 +99,15 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         await using var c = await db.AbrirAsync(ct);
         await using var q = new NpgsqlCommand(
             """
-            SELECT s.edificio_id, e.nombre, s.puesto_id, s.usuario_local, d.datos
+            SELECT s.edificio_id, e.nombre, s.puesto_id, s.usuario_local, d.datos, a.correo, a.nombre
             FROM sesiones_edificio s
             JOIN edificios e ON e.id = s.edificio_id AND e.activo
             JOIN puestos p ON p.id = s.puesto_id AND p.activo
             JOIN licencias l ON l.id = p.licencia_id AND l.estado = 'activa' AND l.vence >= $2
             JOIN datos_edificio d ON d.puesto_id = s.puesto_id AND d.tabla = 'users' AND d.local_id = s.usuario_local AND NOT d.borrado
+            LEFT JOIN cuentas a ON a.id = s.cuenta_id
             WHERE s.token_hash = $1 AND s.expira > now()
+              AND (s.cuenta_id IS NULL OR (e.cuenta_id = s.cuenta_id AND a.estado = 'aprobada' AND NOT a.debe_cambiar))
             """, c);
         q.Parameters.AddWithValue(Tokens.Hash(token));
         q.Parameters.AddWithValue(licencias.Hoy());
@@ -112,7 +115,77 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         if (!await r.ReadAsync(ct)) return null;
         var u = Leer(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetInt64(3), r.GetString(4));
         if (u is null || !u.Activo || u.Rol != (int)Rol.Administrador) return null;
+        // Entró el dueño de la cuenta: los cambios del directorio se aplican en el PC a nombre de un administrador de la
+        // portería, pero en el panel y en la actividad aparece el correo de la cuenta.
+        if (!r.IsDBNull(5)) return new AdminEdificio(u.EdificioId, u.Edificio, u.PuestoId, u.Id, r.GetString(5), r.GetString(6), DesdeCuenta: true);
         return new AdminEdificio(u.EdificioId, u.Edificio, u.PuestoId, u.Id, u.Usuario, u.Nombre);
+    }
+
+    /// <summary>
+    /// El dueño de una cuenta de cliente abre el panel de sus edificios sin el usuario del programa. Se puede ver cada
+    /// portería que ya tenga un administrador creado en el programa (sincronizado al menos una vez).
+    /// </summary>
+    public async Task<(AdminEdificio Admin, string Token)> IniciarDesdeCuentaAsync(Guid cuentaId, Guid edificioId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        var porterias = new List<Candidato>();
+        bool hayEdificio;
+        await using (var e = new NpgsqlCommand("SELECT 1 FROM edificios WHERE id = $1 AND cuenta_id = $2 AND activo", c))
+        {
+            e.Parameters.AddWithValue(edificioId);
+            e.Parameters.AddWithValue(cuentaId);
+            hayEdificio = await e.ExecuteScalarAsync(ct) is not null;
+        }
+        if (!hayEdificio) throw new ValidationException("Ese edificio no es de tu cuenta.");
+
+        await using (var q = new NpgsqlCommand(
+            """
+            SELECT d.edificio_id, e.nombre, d.puesto_id, d.local_id, d.datos
+            FROM datos_edificio d
+            JOIN edificios e ON e.id = d.edificio_id AND e.activo AND e.cuenta_id = $1
+            JOIN puestos p ON p.id = d.puesto_id AND p.activo
+            JOIN licencias l ON l.id = p.licencia_id AND l.estado = 'activa' AND l.vence >= $2
+            WHERE d.tabla = 'users' AND NOT d.borrado
+            ORDER BY d.local_id
+            """, c))
+        {
+            q.Parameters.AddWithValue(cuentaId);
+            q.Parameters.AddWithValue(licencias.Hoy());
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                if (Leer(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetInt64(3), r.GetString(4)) is { Activo: true, Rol: (int)Rol.Administrador } x)
+                    porterias.Add(x);
+        }
+        // Un administrador por portería (el más antiguo).
+        var validos = porterias.DistinctBy(x => x.PuestoId).ToList();
+        var acierto = validos.FirstOrDefault(x => x.EdificioId == edificioId)
+            ?? throw new ValidationException("Este edificio aún no tiene datos: instala el programa en la portería, actívalo con el código y crea el administrador. Al minuto aparecen aquí.");
+
+        var token = Tokens.Nuevo();
+        await using (var ins = new NpgsqlCommand(
+            "INSERT INTO sesiones_edificio(token_hash, edificio_id, puesto_id, usuario_local, expira, cuenta_id) VALUES ($1, $2, $3, $4, $5, $6)", c))
+        {
+            ins.Parameters.AddWithValue(Tokens.Hash(token));
+            ins.Parameters.AddWithValue(acierto.EdificioId);
+            ins.Parameters.AddWithValue(acierto.PuestoId);
+            ins.Parameters.AddWithValue(acierto.Id);
+            ins.Parameters.AddWithValue(DateTime.UtcNow + DuracionSesion);
+            ins.Parameters.AddWithValue(cuentaId);
+            await ins.ExecuteNonQueryAsync(ct);
+        }
+        foreach (var v in validos)
+        {
+            await using var acc = new NpgsqlCommand(
+                "INSERT INTO sesiones_edificio_accesos(token_hash, edificio_id, puesto_id, usuario_local) VALUES ($1, $2, $3, $4)", c);
+            acc.Parameters.AddWithValue(Tokens.Hash(token));
+            acc.Parameters.AddWithValue(v.EdificioId);
+            acc.Parameters.AddWithValue(v.PuestoId);
+            acc.Parameters.AddWithValue(v.Id);
+            await acc.ExecuteNonQueryAsync(ct);
+        }
+        var admin = await DeTokenAsync(token, ct) ?? throw new ValidationException("No se pudo abrir el edificio.");
+        await db.AuditarAsync(c, null, null, edificioId, "Ingreso al panel web", admin.Usuario, ct);
+        return (admin, token);
     }
 
     /// <summary>Edificios y porterías de la sesión (los que se validaron con la contraseña al entrar).</summary>
