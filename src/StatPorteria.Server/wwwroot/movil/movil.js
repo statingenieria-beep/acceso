@@ -252,10 +252,13 @@ $('vi-buscar').addEventListener('input', () => { clearTimeout(demora); demora = 
 $('vi-dentro').addEventListener('change', () => intentar(cargarVisitantes));
 
 let fotoIngreso = null;
+let codigoPase = null;
 
 async function prepararIngreso() {
   $('f-ingreso').reset();
   fotoIngreso = null;
+  codigoPase = null;
+  $('n-pase-info').hidden = true;
   $('n-foto-vista').hidden = true;
   $('n-cedula-info').hidden = true;
   $('n-autorizador-l').hidden = true;
@@ -304,6 +307,14 @@ $('n-cedula').addEventListener('change', () => intentar(async () => {
     info.textContent = 'Visitante conocido: se llenaron sus nombres.';
     info.hidden = false;
   }
+  if (r.alerta) {
+    info.textContent = '⚠ NO AUTORIZADO\n' + r.alerta;
+    info.className = 'alerta';
+    info.hidden = false;
+    alert('NO AUTORIZADO\n\n' + r.alerta + '\n\nNo permitas el ingreso sin consultar a la administración.');
+    return;
+  }
+  info.className = 'gris peq';
   if (r.dentro) {
     info.textContent = `Ojo: ya tiene un ingreso activo (${r.dentro.destino}, desde ${hora(r.dentro.ingreso)}). Registra su salida primero.`;
     info.hidden = false;
@@ -328,17 +339,80 @@ $('n-foto').addEventListener('change', () => intentar(async () => {
   } finally { URL.revokeObjectURL(url); }
 }));
 
+// Pase de un visitante preautorizado: se busca el código y se llena el ingreso.
+async function usarPase(codigo) {
+  const p = await api('GET', '/p/pase?codigo=' + encodeURIComponent(codigo));
+  codigoPase = p.codigo;
+  $('n-pase').value = p.codigo;
+  $('n-cedula').value = p.documento || '';
+  $('n-nombres').value = p.nombres;
+  $('n-apellidos').value = p.apellidos || '';
+  $('n-filtro').value = '';
+  llenarDestinos($('n-destino'), '');
+  $('n-destino').value = String(p.placeId);
+  contactosIngreso();
+  if (p.contactId) $('n-contacto').value = String(p.contactId);
+  actualizarAutorizo();
+  $('n-autorizo').checked = false;
+  actualizarAutorizo();
+  $('n-autorizador').value = p.autorizacion;
+  $('n-vehiculo').checked = !!p.placa;
+  $('n-placa-l').hidden = !p.placa;
+  $('n-placa').value = p.placa || '';
+  const info = $('n-pase-info');
+  info.textContent = `Pase válido de ${p.autorizadoPor} (${p.destino})${p.variasVeces ? ', varias entradas' : ', una sola entrada'}. Confirma la cédula, toma la foto y marca la autorización de datos.`;
+  info.hidden = false;
+  if (p.documento) $('n-cedula').dispatchEvent(new Event('change'));
+}
+
+$('n-pase-usar').addEventListener('click', (ev) => intentar(() => usarPase($('n-pase').value), ev.currentTarget));
+$('n-pase').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); intentar(() => usarPase($('n-pase').value)); } });
+
+// Escanear el QR del pase con la cámara (Chrome en Android). Si el celular no puede, se digita el código.
+let flujoQr = null;
+function cerrarQr() {
+  if (flujoQr) { for (const t of flujoQr.getTracks()) t.stop(); flujoQr = null; }
+  if ($('d-qr').open) $('d-qr').close();
+}
+$('qr-cerrar').addEventListener('click', cerrarQr);
+$('n-pase-qr').addEventListener('click', () => intentar(async () => {
+  if (!('BarcodeDetector' in window)) throw new Error('Este celular no lee QR desde aquí. Digita los 6 números del pase.');
+  const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  flujoQr = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  const video = $('qr-video');
+  video.srcObject = flujoQr;
+  await video.play();
+  $('d-qr').showModal();
+  const buscar = async () => {
+    if (!flujoQr) return;
+    try {
+      const codigos = await detector.detect(video);
+      const leido = codigos.map((c) => c.rawValue.replace(/\D/g, '')).find((v) => v.length === 6);
+      if (leido) { cerrarQr(); await intentar(() => usarPase(leido)); return; }
+    } catch { /* cuadro sin QR */ }
+    requestAnimationFrame(buscar);
+  };
+  buscar();
+}));
+
 $('f-ingreso').addEventListener('submit', (ev) => {
   ev.preventDefault();
   intentar(async () => {
     if (!$('n-destino').value) throw new Error('Elige el apartamento u oficina.');
-    const r = await api('POST', '/p/visitas', {
+    const enviar = (confirmado) => api('POST', '/p/visitas', {
       documento: $('n-cedula').value || null, nombres: $('n-nombres').value, apellidos: $('n-apellidos').value,
       placeId: Number($('n-destino').value), contactId: $('n-contacto').value ? Number($('n-contacto').value) : null,
       autorizoVisitado: $('n-autorizo').checked, autorizador: $('n-autorizo').checked ? null : $('n-autorizador').value,
       conVehiculo: $('n-vehiculo').checked, placa: $('n-vehiculo').checked ? $('n-placa').value : null, foto: fotoIngreso,
-      aceptoDatos: $('n-datos').checked,
+      aceptoDatos: $('n-datos').checked, codigoPase, confirmado,
     });
+    let r;
+    try { r = await enviar(false); } catch (e) {
+      // Lista de no autorizados: alerta roja y el vigilante decide (el intento ya quedó registrado).
+      if (!e.datos || !e.datos.alerta) throw e;
+      if (!confirm('NO AUTORIZADO\n\n' + e.datos.alerta + '\n\nEl intento quedó registrado. ¿Registrar el ingreso de todas formas (con autorización de la administración)?')) return;
+      r = await enviar(true);
+    }
     listo(`Ingreso de ${r.visitante} a ${r.destino}`);
     $('vi-dentro').checked = true;
     await ir('visitantes');

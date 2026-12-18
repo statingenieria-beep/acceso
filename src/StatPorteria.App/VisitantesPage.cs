@@ -35,7 +35,11 @@ internal sealed class VisitantesPage : UserControl
     private readonly PictureBox _foto = new() { Size = new Size(120, 90), SizeMode = PictureBoxSizeMode.Zoom, BorderStyle = BorderStyle.FixedSingle, BackColor = Ui.Pale };
     private readonly CheckBox _prueba = new() { Text = "Registro de prueba", AutoSize = true, ForeColor = Ui.Gris };
     private readonly CheckBox _aceptoDatos = new() { Text = AvisoPrivacidad.Casilla, AutoSize = true, MaximumSize = new Size(360, 0) };
+    private readonly TextBox _codigoPase = new() { Width = 160, MaxLength = 12, PlaceholderText = "6 números o QR" };
     private readonly BaseDeDatos _db;
+    private readonly PasesService _pases;
+    private readonly NoAutorizadosService _noAutorizados;
+    private Pase? _pase;
     private byte[]? _fotoJpg;
 
     // Lista
@@ -59,6 +63,8 @@ internal sealed class VisitantesPage : UserControl
         // Cada visita queda con la portería por la que entró y salió (el nombre de este puesto en el servidor).
         _visitas = new VisitasService(db, usuario) { Porteria = new SincronizacionService(db).ObtenerEstado().Licencia?.Puesto };
         _directorio = new DirectorioService(db, usuario);
+        _pases = new PasesService(db);
+        _noAutorizados = new NoAutorizadosService(db);
         BackColor = Ui.Fondo;
         Padding = new Padding(24, 20, 24, 20);
 
@@ -70,6 +76,13 @@ internal sealed class VisitantesPage : UserControl
         Controls.Add(lista);
         Controls.Add(_formulario);
 
+        // Lector de QR USB: escribe el código y Enter, como un teclado.
+        _codigoPase.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            UsarPase();
+        };
         _cedula.KeyDown += (_, e) =>
         {
             if (e.KeyCode != Keys.Enter) return;
@@ -108,6 +121,15 @@ internal sealed class VisitantesPage : UserControl
             Text = "Tres pasos: quién es, a dónde va y quién autoriza.", AutoSize = true, ForeColor = Ui.Gris,
             Margin = new Padding(0, 0, 0, 12),
         });
+
+        var filaPase = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, BackColor = Color.White };
+        _codigoPase.Margin = new Padding(0, 6, 8, 0);
+        filaPase.Controls.Add(_codigoPase);
+        var usar = Ui.Button("Usar pase", (_, _) => UsarPase());
+        usar.Margin = Padding.Empty;
+        filaPase.Controls.Add(usar);
+        p.Controls.Add(Ui.Seccion(AnchoTarjeta,
+            Ui.Etiqueta("¿Trae pase del residente? Código · Enter", 0), filaPase));
 
         var fila = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty, BackColor = Color.White };
         _cedula.Width = 250;
@@ -195,6 +217,18 @@ internal sealed class VisitantesPage : UserControl
     {
         Abrir();
         if (string.IsNullOrWhiteSpace(cedula)) return;
+        // Un QR de pase leído en Inicio llega como 6 números: si es un pase vigente, se usa como pase.
+        if (cedula.Trim().Length == 6 && cedula.Trim().All(char.IsAsciiDigit))
+        {
+            try
+            {
+                _pases.Buscar(cedula);
+                _codigoPase.Text = cedula.Trim();
+                UsarPase();
+                return;
+            }
+            catch (StatPorteria.Core.Common.ValidationException) { /* no es un pase: se toma como cédula */ }
+        }
         _cedula.Text = cedula;
         ConsultarCedula();
     }
@@ -221,6 +255,7 @@ internal sealed class VisitantesPage : UserControl
         var acciones = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Padding = new Padding(0, 0, 0, 10), BackColor = Color.White };
         acciones.Controls.Add(new Label { Text = "Visitantes", Font = Ui.H2, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 8, 16, 0) });
         acciones.Controls.Add(Ui.Boton("+  Nuevo ingreso", (_, _) => Abrir(), Ui.Estilo.Exito));
+        acciones.Controls.Add(Ui.Button("Entrar con pase", (_, _) => { Abrir(); _codigoPase.Focus(); }));
         acciones.Controls.Add(Ui.Button("Registrar salida", (_, _) => RegistrarSalida(), primary: true));
         acciones.Controls.Add(Ui.Button("Ver foto", (_, _) => VerFoto()));
         if (_usuario.EsAdministrador)
@@ -316,6 +351,8 @@ internal sealed class VisitantesPage : UserControl
         if (!Ui.Try(this, () => c = _visitas.ConsultarCedula(_cedula.Text)) || c is null) return;
 
         _cedula.Text = c.Documento;
+        if (AlertaNoAutorizado(_noAutorizados.Revisar(TipoBloqueo.Cedula, c.Documento, null, _usuario, _visitas.Porteria, registrar: false), preguntar: false))
+            return;
         if (c.IngresoActivo is { } activo)
         {
             _cedulaInfo.ForeColor = Color.FromArgb(0xB4, 0x23, 0x18);
@@ -339,6 +376,53 @@ internal sealed class VisitantesPage : UserControl
             _cedulaInfo.Text = "Cédula sin registro previo. Escribe los nombres y apellidos.";
             _nombres.Focus();
         }
+    }
+
+    /// <summary>Busca el pase por su código y llena el ingreso con lo que escribió el residente.</summary>
+    private void UsarPase()
+    {
+        Pase? p = null;
+        if (!Ui.Try(this, () => p = _pases.Buscar(_codigoPase.Text)) || p is null) return;
+        _pase = p;
+        _codigoPase.Text = p.Codigo;
+        _cedula.Text = p.Documento ?? "";
+        _nombres.Text = p.Nombres;
+        _apellidos.Text = p.Apellidos;
+        _destino.SelectedItem = _destino.Items.Cast<Place>().FirstOrDefault(x => x.Id == p.PlaceId);
+        CargarVisitados();
+        if (p.ContactId is { } ct) _visitado.SelectedItem = _visitado.Items.Cast<Contact>().FirstOrDefault(x => x.Id == ct);
+        _autorizoVisitado.Checked = false;
+        _autorizador.Text = PasesService.TextoAutorizacion(p);
+        _vehiculo.Checked = p.Placa is not null;
+        _placa.Text = p.Placa ?? "";
+        _cedulaInfo.ForeColor = Ui.Verde;
+        _cedulaInfo.Text = $"Pase válido de {p.AutorizadoPor} ({p.Destino})" +
+            (p.VariasVeces ? $", varias entradas hasta el {p.Hasta:dd/MM}." : ", una sola entrada.") +
+            " Confirma la cédula con el documento, toma la foto y marca la autorización de datos.";
+        if (p.Documento is not null &&
+            AlertaNoAutorizado(_noAutorizados.Revisar(TipoBloqueo.Cedula, p.Documento, p.PlaceId, _usuario, _visitas.Porteria, registrar: false), preguntar: false))
+            return;
+        ((Control)(p.Documento is null ? _cedula : _aceptoDatos)).Focus();
+    }
+
+    /// <summary>
+    /// Alerta roja de la lista de no autorizados. Con <paramref name="preguntar"/> pide confirmar si de todas formas se
+    /// registra (devuelve true solo si el vigilante confirma); sin preguntar, devuelve true si hubo alerta.
+    /// </summary>
+    private bool AlertaNoAutorizado(IReadOnlyList<NoAutorizado> hallados, bool preguntar)
+    {
+        if (hallados.Count == 0) return false;
+        var texto = "NO AUTORIZADO\n\n" + NoAutorizadosService.TextoAlerta(hallados);
+        _cedulaInfo.ForeColor = Color.FromArgb(0xB4, 0x23, 0x18);
+        _cedulaInfo.Text = "⚠ Persona o vehículo en la lista de NO AUTORIZADOS. " + hallados[0].Motivo;
+        if (!preguntar)
+        {
+            MessageBox.Show(this, texto + "\n\nNo permitas el ingreso sin consultar a la administración.", "No autorizado",
+                MessageBoxButtons.OK, MessageBoxIcon.Stop);
+            return true;
+        }
+        return MessageBox.Show(this, texto + "\n\nEl intento quedó registrado. ¿Registrar el ingreso de todas formas (con autorización de la administración)?",
+            "No autorizado", MessageBoxButtons.YesNo, MessageBoxIcon.Stop, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
     }
 
     private void PedirAutorizacion()
@@ -420,8 +504,16 @@ internal sealed class VisitantesPage : UserControl
             FotoJpg = _fotoJpg,
             EsPrueba = _prueba.Checked,
         };
+        // El pase se revisa otra vez (pudo usarse o cancelarse en otra portería mientras tanto).
+        if (_pase is not null && !Ui.Try(this, () => _pase = _pases.Buscar(_pase.Codigo))) return;
+        IReadOnlyList<NoAutorizado> alertas = [];
+        if (!Ui.Try(this, () => alertas = _noAutorizados.RevisarIngreso(_cedula.Text, _vehiculo.Checked ? _placa.Text : null, destino.Id,
+                _usuario, _visitas.Porteria, registrar: true))) return;
+        if (alertas.Count > 0 && !AlertaNoAutorizado(alertas, preguntar: true)) return;
+        if (_pase is { } pase) ingreso = ingreso with { AutorizoVisitado = false, Autorizador = PasesService.TextoAutorizacion(pase) };
         Visita? v = null;
         if (!Ui.Try(this, () => v = _visitas.RegistrarIngreso(ingreso)) || v is null) return;
+        if (_pase is { } usado) Ui.Try(this, () => _pases.MarcarUso(usado.Id));
 
         Cerrar();
         _buscarCedula.Text = "";
@@ -445,6 +537,8 @@ internal sealed class VisitantesPage : UserControl
 
     private void Limpiar()
     {
+        _pase = null;
+        _codigoPase.Clear();
         _cedula.Clear();
         _cedulaInfo.Text = "";
         _nombres.Clear();

@@ -66,3 +66,10 @@ dialog .botones { display: flex; justify-content: flex-end; gap: 10px; margin-to
 /* Ley 1581 */
 button.enlace { background: none; border: 0; color: var(--azul, #0050fd); padding: 0 0 8px; font-size: .9rem; text-decoration: underline; text-align: left; width: auto; }
 .aviso-texto { white-space: pre-line; font-size: .92rem; line-height: 1.45; max-height: 60vh; overflow: auto; }
+
+.pase-fila { display: flex; align-items: flex-end; gap: 8px; }
+.pase-fila label { flex: 1; }
+.pase-fila button { padding: 12px 14px; }
+.ok { color: var(--verde); font-weight: 600; }
+p.alerta { background: #FDECEA; color: var(--rojo); border: 2px solid var(--rojo); border-radius: 12px; padding: 10px 12px; font-weight: 700; white-space: pre-line; }
+#d-qr video { width: 100%; border-radius: 12px; background: #000; }

@@ -1,6 +1,7 @@
 body { padding-bottom: 24px; }
 .tarjeta-form, .creado, details.bloqueos { background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 4px 16px 16px; margin: 14px 0; }
-.fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fechas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.fechas input { min-width: 0; max-width: 100%; font-size: 15px; padding: 12px 8px; }
 .creado { border-color: var(--verde); }
 .codigo { font-size: 44px; font-weight: 700; letter-spacing: .15em; text-align: center; color: var(--noche); margin: 8px 0; font-variant-numeric: tabular-nums; }
 button.verde { background: var(--verde); }
