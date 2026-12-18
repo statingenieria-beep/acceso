@@ -130,6 +130,14 @@ public sealed class PasesService(BaseDeDatos db)
             ("$p", placeId), ("$d", Dia(desde)));
     }
 
+    /// <summary>Todos los pases del edificio de los últimos días (para el administrador).</summary>
+    public IReadOnlyList<Pase> Recientes(int dias = 30, DateOnly? hoy = null)
+    {
+        var desde = (hoy ?? HoyColombia()).AddDays(-dias);
+        using var c = db.Abrir();
+        return Leer(c, "x.valid_to >= $d ORDER BY x.created_at DESC LIMIT 300", false, ("$d", Dia(desde)));
+    }
+
     public Pase? PorUid(string uid)
     {
         using var c = db.Abrir();

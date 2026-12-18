@@ -217,6 +217,21 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
             SELECT DISTINCT lower(a.correo) FROM cuentas a WHERE EXISTS (SELECT 1 FROM edificios e WHERE e.cuenta_id = a.id)
         ON CONFLICT DO NOTHING;
         """,
+
+        // 12: enlace personal de cada residente para preautorizar visitas (sin usuario ni contraseña). Un enlace nuevo
+        // reemplaza al anterior de esa persona.
+        """
+        CREATE TABLE enlaces_residente (
+            id           uuid PRIMARY KEY,
+            token_hash   bytea NOT NULL UNIQUE,
+            porteria_id  uuid NOT NULL REFERENCES porterias_nube(id) ON DELETE CASCADE,
+            contacto_uid text NOT NULL,
+            creado       timestamptz NOT NULL DEFAULT now(),
+            ultimo_uso   timestamptz,
+            activo       boolean NOT NULL DEFAULT true
+        );
+        CREATE INDEX ix_enlaces_residente_contacto ON enlaces_residente(porteria_id, contacto_uid);
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

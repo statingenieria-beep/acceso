@@ -1,0 +1,15 @@
+body { padding-bottom: 24px; }
+.tarjeta-form, .creado, details.bloqueos { background: #fff; border: 1px solid var(--borde); border-radius: 16px; padding: 4px 16px 16px; margin: 14px 0; }
+.fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.creado { border-color: var(--verde); }
+.codigo { font-size: 44px; font-weight: 700; letter-spacing: .15em; text-align: center; color: var(--noche); margin: 8px 0; font-variant-numeric: tabular-nums; }
+button.verde { background: var(--verde); }
+.estado { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 10px; margin-left: 6px; background: #E8F3EC; color: var(--verde); }
+.estado.gris { background: #EEF1F5; color: var(--gris); }
+.estado.rojo { background: #FDECEA; color: var(--rojo); }
+.acciones { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+details.bloqueos summary { font-weight: 600; color: var(--noche); padding: 12px 0; cursor: pointer; }
+.error { background: #FDECEA; color: var(--rojo); border-radius: 12px; padding: 10px 14px; }
+.sello { text-align: center; margin-top: 24px; }
+.qr { display: block; width: 220px; height: 220px; margin: 8px auto; image-rendering: pixelated; }
+.pase h1 { margin-top: 0; }

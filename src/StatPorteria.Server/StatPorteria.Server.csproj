@@ -7,11 +7,12 @@
     <RootNamespace>StatPorteria.Server</RootNamespace>
     <AssemblyName>StatPorteria.Server</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
-    <Version>2.4.2</Version>
+    <Version>2.5.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="10.0.4" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
   <ItemGroup>

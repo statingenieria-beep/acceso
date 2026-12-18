@@ -97,14 +97,14 @@ public sealed class NoAutorizadosService(BaseDeDatos db)
     /// En portería, al consultar una cédula o placa: las coincidencias que aplican (todo el edificio, o el apartamento al que
     /// va si se indica). Si hay alguna, queda registrado el intento.
     /// </summary>
-    public IReadOnlyList<NoAutorizado> Revisar(TipoBloqueo tipo, string? valor, long? placeId, Usuario? usuario, string? porteria)
+    public IReadOnlyList<NoAutorizado> Revisar(TipoBloqueo tipo, string? valor, long? placeId, Usuario? usuario, string? porteria, bool registrar = true)
     {
         string clave;
         try { clave = Clave(tipo, valor).Clave; }
         catch (ValidationException) { return []; }
         using var c = db.Abrir();
         var hallados = Leer(c, "b.active = 1 AND b.value_key = $k AND (b.place_id IS NULL OR b.place_id = $p)", ("$k", clave), ("$p", placeId));
-        if (hallados.Count == 0) return hallados;
+        if (hallados.Count == 0 || !registrar) return hallados;
         using var tx = c.BeginTransaction();
         var ahora = BaseDeDatos.Ahora();
         foreach (var h in hallados)
@@ -131,6 +131,18 @@ public sealed class NoAutorizadosService(BaseDeDatos db)
             lista.Add(new IntentoBloqueado(Sql.Utc(r.GetString(0)).ToLocalTime(), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2),
                 r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.IsDBNull(6) ? null : r.GetString(6)));
         return lista;
+    }
+
+    /// <summary>
+    /// Antes de registrar un ingreso: la cédula y la placa contra la lista (del edificio y del apartamento al que va).
+    /// Con <paramref name="registrar"/> queda anotado el intento.
+    /// </summary>
+    public IReadOnlyList<NoAutorizado> RevisarIngreso(string? documento, string? placa, long placeId, Usuario? usuario, string? porteria, bool registrar)
+    {
+        var hallados = new List<NoAutorizado>();
+        if (!string.IsNullOrWhiteSpace(documento)) hallados.AddRange(Revisar(TipoBloqueo.Cedula, documento, placeId, usuario, porteria, registrar));
+        if (!string.IsNullOrWhiteSpace(placa)) hallados.AddRange(Revisar(TipoBloqueo.Placa, placa, placeId, usuario, porteria, registrar));
+        return hallados;
     }
 
     /// <summary>Texto de la alerta para portería.</summary>
