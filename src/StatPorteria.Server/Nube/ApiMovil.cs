@@ -85,7 +85,16 @@ public static class ApiMovil
                 return Rechazo("Este celular no está activado o fue desactivado.", 401);
             var base_ = await nube.BaseAsync(celular.PorteriaId, ct);
             var usuarios = new UsuariosService(base_);
-            var u = usuarios.IniciarSesion(s.Usuario, s.Clave);
+            Usuario u;
+            if (UsuariosService.EsCorreo(s.Usuario))
+            {
+                // El dueño de la cuenta entra con el correo y la clave de la web; su usuario administrador se crea o se
+                // pone al día en la portería.
+                var cuentas = ctx.RequestServices.GetRequiredService<Cuentas.CuentasService>();
+                var nombre = await cuentas.VerificarDuenoAsync(celular.EdificioId, s.Usuario, s.Clave, ct);
+                u = usuarios.AsegurarDuenoCuenta(s.Usuario, nombre, s.Clave);
+            }
+            else u = usuarios.IniciarSesion(s.Usuario, s.Clave);
             var token = Tokens.Nuevo();
             await using (var c = await db.AbrirAsync(ct))
             {

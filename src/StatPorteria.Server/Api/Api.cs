@@ -9,6 +9,7 @@ using StatPorteria.Server.Sincronizacion;
 namespace StatPorteria.Server.Api;
 
 public sealed record SolicitudSesion(string? Usuario, string? Clave);
+public sealed record SolicitudCuentaPuesto(string? Correo, string? Clave);
 public sealed record SolicitudClave(string? Actual, string? Nueva);
 public sealed record SolicitudConfirmarClave(string? Clave);
 public sealed record SolicitudEliminarEdificio(string? Nombre);
@@ -220,6 +221,16 @@ public static class Api
                 ? Results.Ok(licencia)
                 : Results.Json(new { error = "Puesto no activado o desactivado." }, statusCode: StatusCodes.Status401Unauthorized);
         });
+
+        // El dueño de la cuenta de cliente entra al programa del PC con el correo y la clave de la web.
+        app.MapPost("/api/puestos/cuenta", async (SolicitudCuentaPuesto s, HttpContext ctx, LicenciasService l, Cuentas.CuentasService cuentas,
+            CancellationToken ct) =>
+        {
+            if (await l.EdificioDePuestoAsync(TokenPuesto(ctx), ct) is not { } edificio)
+                return Results.Json(new { error = "Puesto no activado o desactivado." }, statusCode: StatusCodes.Status401Unauthorized);
+            var nombre = await cuentas.VerificarDuenoAsync(edificio, s.Correo, s.Clave, ct);
+            return Results.Ok(new { nombre });
+        }).RequireRateLimiting("acceso");
 
         // El programa envía lotes de cambios; la respuesta trae la licencia renovada.
         app.MapPost("/api/sync/subir", async (SolicitudSubida s, HttpContext ctx, SyncService sync, CancellationToken ct) =>

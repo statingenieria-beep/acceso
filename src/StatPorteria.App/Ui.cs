@@ -77,44 +77,54 @@ internal static class Ui
     public static Button Button(string text, EventHandler onClick, bool primary = false) =>
         Boton(text, onClick, primary ? Estilo.Primario : Estilo.Secundario);
 
-    /// <summary>Botón plano y grande (mínimo 40 px de alto) con el estilo de la interfaz.</summary>
+    /// <summary>Botón grande (mínimo 40 px de alto) con esquinas redondeadas y el estilo de la interfaz.</summary>
     public static Button Boton(string text, EventHandler onClick, Estilo estilo = Estilo.Secundario, int alto = 40)
     {
-        var b = new Button
+        var b = new BotonRedondo
         {
             Text = text,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowOnly,
             MinimumSize = new Size(0, alto),
-            Padding = new Padding(12, 0, 12, 0),
+            Padding = new Padding(14, 0, 14, 0),
             Margin = new Padding(0, 0, 8, 0),
-            FlatStyle = FlatStyle.Flat,
             Cursor = Cursors.Hand,
             Font = estilo == Estilo.Secundario ? Base : Bold,
-            UseVisualStyleBackColor = false,
         };
-        (b.BackColor, b.ForeColor, var borde) = estilo switch
+        var color = estilo switch
         {
-            Estilo.Primario => (Blue, Color.White, Blue),
-            Estilo.Exito => (Verde, Color.White, Verde),
-            Estilo.Oscuro => (Navy, Color.White, Navy),
-            _ => (Color.White, Navy, Borde),
+            Estilo.Primario => Blue,
+            Estilo.Exito => Verde,
+            Estilo.Oscuro => Navy,
+            _ => Color.White,
         };
-        b.FlatAppearance.BorderColor = borde;
-        b.FlatAppearance.BorderSize = estilo == Estilo.Secundario ? 2 : 0;
-        b.FlatAppearance.MouseOverBackColor = estilo == Estilo.Secundario ? Pale : ControlPaint.Dark(b.BackColor, 0.05f);
+        b.Relleno = color;
+        b.ForeColor = estilo == Estilo.Secundario ? Navy : Color.White;
+        b.RellenoEncima = estilo == Estilo.Secundario ? Pale : ControlPaint.Light(color, 0.15f);
+        b.GrosorBorde = estilo == Estilo.Secundario ? 1 : 0;
+        b.ColorBorde = Borde;
         b.Click += onClick;
         return b;
     }
 
-    /// <summary>Tarjeta blanca con borde suave, sobre el fondo gris claro.</summary>
+    /// <summary>Tarjeta blanca con esquinas redondeadas y borde suave, sobre el fondo gris claro.</summary>
     public static Panel Tarjeta(Padding? padding = null)
     {
         var p = new Panel { BackColor = Color.White, Padding = padding ?? new Padding(16) };
+        typeof(Panel).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(p, true);
         p.Paint += (_, e) =>
         {
-            using var pen = new Pen(Linea);
-            e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var radio = Px(12);
+            // Las esquinas toman el color del fondo de atrás; la tarjeta se dibuja encima con su borde.
+            g.Clear(FondoVisible(p.Parent));
+            using var camino = BotonRedondo.Redondeado(new RectangleF(0.5f, 0.5f, p.Width - 1.5f, p.Height - 1.5f), radio);
+            using var br = new SolidBrush(p.BackColor);
+            g.FillPath(br, camino);
+            using var pen = new Pen(Borde);
+            g.DrawPath(pen, camino);
         };
         p.Resize += (_, _) => p.Invalidate();
         return p;
@@ -162,7 +172,7 @@ internal static class Ui
     }
 
     /// <summary>Color del primer contenedor que no sea transparente (borrar con Transparent pinta negro).</summary>
-    private static Color FondoVisible(Control? c)
+    internal static Color FondoVisible(Control? c)
     {
         for (; c is not null; c = c.Parent)
             if (c.BackColor.A == 255) return c.BackColor;

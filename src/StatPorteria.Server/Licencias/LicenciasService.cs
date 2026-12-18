@@ -451,6 +451,17 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma, Cofr
         return new LicenciaFirmada(json, firma.Firmar(json));
     }
 
+    /// <summary>Edificio del puesto dueño del token (activo); null si el token no sirve.</summary>
+    public async Task<Guid?> EdificioDePuestoAsync(string? token, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > 100) return null;
+        await using var c = await db.AbrirAsync(ct);
+        await using var q = new NpgsqlCommand(
+            "SELECT l.edificio_id FROM puestos p JOIN licencias l ON l.id = p.licencia_id WHERE p.token_hash = $1 AND p.activo", c);
+        q.Parameters.AddWithValue(Tokens.Hash(token));
+        return await q.ExecuteScalarAsync(ct) as Guid?;
+    }
+
     public static JsonSerializerOptions Json => VerificadorLicencia.Json;
 
     // ---------- Internos ----------

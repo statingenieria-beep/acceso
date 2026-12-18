@@ -34,10 +34,10 @@ internal sealed class MainForm : Form
     /// <summary>true cuando el usuario pidió cerrar sesión (volver a la pantalla de entrada).</summary>
     public bool CerrarSesion { get; private set; }
 
-    public MainForm(BaseDeDatos db, UsuariosService usuarios, Usuario usuario)
+    public MainForm(BaseDeDatos db, UsuariosService usuarios, Usuario usuario, SincronizacionService? sync = null)
     {
         _db = db;
-        _sync = new SincronizacionService(db);
+        _sync = sync ?? new SincronizacionService(db); // la misma instancia del inicio de sesión: nunca dos sincronizaciones a la vez
         Text = "Portería STAT";
         Icon = Ui.IconoApp;
         Font = Ui.Base;

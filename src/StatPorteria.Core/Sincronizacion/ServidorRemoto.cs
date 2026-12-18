@@ -66,6 +66,10 @@ public interface IServidorRemoto
 
     /// <summary>Descarga el instalador de la última versión al archivo dado.</summary>
     Task DescargarActualizacionAsync(string token, string destino, CancellationToken ct = default) => throw new NotSupportedException();
+
+    /// <summary>Confirma el correo y la clave del dueño de la cuenta de este edificio; devuelve su nombre.</summary>
+    Task<string> VerificarCuentaAsync(string token, string correo, string clave, CancellationToken ct = default) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
@@ -162,6 +166,21 @@ public sealed class ServidorHttp(HttpClient http, HttpClient? largo = null) : IS
         await using var archivo = File.Create(destino);
         await origen.CopyToAsync(archivo, cts.Token);
     }
+
+    public async Task<string> VerificarCuentaAsync(string token, string correo, string clave, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/puestos/cuenta")
+        {
+            Content = JsonContent.Create(new { correo, clave }, options: Json),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var r = await http.SendAsync(req, ct);
+        if (r.StatusCode == HttpStatusCode.NotFound) throw new NotSupportedException(); // servidor anterior
+        await Revisar(r, ct);
+        return (await r.Content.ReadFromJsonAsync<CuerpoCuenta>(Json, ct))?.Nombre ?? "";
+    }
+
+    private sealed record CuerpoCuenta(string? Nombre);
 
     private sealed record CuerpoSubida(int Recibidos, LicenciaFirmada? Licencia, List<ComandoRemoto>? Comandos);
 

@@ -57,3 +57,18 @@ a.boton { display: inline-block; margin-left: 8px; background: var(--azul, #0050
 .codigo-oculto { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .codigo-oculto code { letter-spacing: .5px; }
 .codigo-oculto .ojo { padding: 2px 10px; }
+
+.filtros input.corto { width: 130px; flex: 0 0 auto; }
+.graficas { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 14px 0; }
+.grafica { border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; }
+.grafica strong { display: block; font-size: 26px; line-height: 1.2; }
+.grafica .barras { display: flex; align-items: flex-end; gap: 3px; height: 70px; margin-top: 10px; overflow: hidden; }
+/* "col-mes" y no "barra": .barra es la barra superior de la página (con relleno) y deformaba las gráficas. */
+.grafica .col-mes { flex: 1 1 0; min-width: 0; padding: 0; border-radius: 3px 3px 0 0; }
+.col-mes.s1 { background: #0050FD; } .col-mes.s2 { background: #0B1A33; } .col-mes.s3 { background: #1E7A45; } .col-mes.s4 { background: #B45309; }
+.col-mes.cero { background: #E4E7EB; }
+.tabla-scroll { overflow-x: auto; }
+.tabla-metricas { width: 100%; border-collapse: collapse; }
+.tabla-metricas th, .tabla-metricas td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--borde); white-space: nowrap; }
+.tabla-metricas th:first-child, .tabla-metricas td:first-child { text-align: left; }
+.tabla-metricas th { color: #52606D; font-weight: 600; }

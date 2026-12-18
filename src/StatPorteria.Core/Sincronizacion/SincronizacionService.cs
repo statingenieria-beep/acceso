@@ -539,6 +539,35 @@ public sealed class SincronizacionService(BaseDeDatos db)
         tx.Commit();
     }
 
+    /// <summary>
+    /// El dueño de la cuenta de cliente entra con el correo y la clave de la web: el servidor los confirma y su usuario
+    /// administrador local se crea o se pone al día (después entra también sin internet).
+    /// </summary>
+    public async Task<Usuario> EntrarConCuentaAsync(IServidorRemoto servidor, string? correo, string? clave, CancellationToken ct = default)
+    {
+        var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
+        if (token is null) throw new ValidationException("Este PC aún no está activado en el servidor. Entra con el usuario del programa.");
+        var co = TextKeys.Clean(correo).ToLowerInvariant();
+        string nombre;
+        try
+        {
+            nombre = await servidor.VerificarCuentaAsync(token, co, clave ?? "", ct);
+        }
+        catch (NotSupportedException)
+        {
+            throw new ValidationException("El servidor necesita actualizarse para entrar con el correo de la cuenta.");
+        }
+        catch (RechazoServidorException ex)
+        {
+            throw new ValidationException(ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new ValidationException("No hay conexión con el servidor. La primera vez que entras con el correo de la cuenta se necesita internet.");
+        }
+        return new UsuariosService(db).AsegurarDuenoCuenta(co, nombre, clave);
+    }
+
     public IServidorRemoto? Servidor() => Ajuste("url") is { } url ? ServidorHttp.Para(url) : null;
 
     // ---------- Utilidades ----------
