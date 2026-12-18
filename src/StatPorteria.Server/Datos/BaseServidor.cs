@@ -204,6 +204,19 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
             expira        timestamptz NOT NULL
         );
         """,
+
+        // 11: los códigos de activación se guardan también cifrados (el dueño los ve con su contraseña) y la prueba
+        // gratis queda registrada por correo, aunque la cuenta se elimine y se registre de nuevo.
+        """
+        ALTER TABLE licencias ADD COLUMN codigo_cifrado bytea;
+        CREATE TABLE pruebas_usadas (
+            correo text PRIMARY KEY,
+            usada  timestamptz NOT NULL DEFAULT now()
+        );
+        INSERT INTO pruebas_usadas(correo)
+            SELECT DISTINCT lower(a.correo) FROM cuentas a WHERE EXISTS (SELECT 1 FROM edificios e WHERE e.cuenta_id = a.id)
+        ON CONFLICT DO NOTHING;
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

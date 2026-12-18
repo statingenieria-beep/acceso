@@ -11,7 +11,7 @@ namespace StatPorteria.Server.Licencias;
 public sealed record Edificio(Guid Id, string Nombre, string? Nit, string? Contacto, bool Activo, DateTime Creado);
 
 public sealed record Licencia(Guid Id, Guid EdificioId, int Puestos, DateOnly Vence, string Estado, string? Nota,
-    int PuestosActivos, DateTime Creada);
+    int PuestosActivos, DateTime Creada, bool CodigoGuardado = false);
 
 /// <summary>Fila del resumen de licencias de STAT (todas las licencias con su edificio).</summary>
 public sealed record LicenciaResumen(Guid Id, Guid EdificioId, string Edificio, int Puestos, int PuestosActivos, DateOnly Vence,
@@ -20,7 +20,7 @@ public sealed record LicenciaResumen(Guid Id, Guid EdificioId, string Edificio, 
 public sealed record Puesto(Guid Id, Guid LicenciaId, string Nombre, bool Activo, DateTime Activado, DateTime? UltimoContacto, string Tipo = "pc");
 
 /// <summary>Edificios, licencias y puestos (PC de portería activados).</summary>
-public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
+public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma, Cofre cofre)
 {
     /// <summary>Días que el programa sigue funcionando sin poder renovar la licencia con el servidor.</summary>
     public static readonly TimeSpan GraciaSinConexion = TimeSpan.FromDays(15);
@@ -78,7 +78,8 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await using var q = new NpgsqlCommand(
             """
             SELECT l.id, l.edificio_id, l.puestos, l.vence, l.estado, l.nota,
-                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int, l.creada
+                   (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int, l.creada,
+                   l.codigo_cifrado IS NOT NULL
             FROM licencias l WHERE l.edificio_id = $1 ORDER BY l.creada DESC
             """, c);
         q.Parameters.AddWithValue(edificioId);
@@ -86,7 +87,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         var list = new List<Licencia>();
         while (await r.ReadAsync(ct))
             list.Add(new Licencia(r.GetGuid(0), r.GetGuid(1), r.GetInt32(2), r.GetFieldValue<DateOnly>(3), r.GetString(4),
-                Nulo(r, 5), r.GetInt32(6), r.GetDateTime(7)));
+                Nulo(r, 5), r.GetInt32(6), r.GetDateTime(7), r.GetBoolean(8)));
         return list;
     }
 
@@ -128,7 +129,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
             if (await q.ExecuteScalarAsync(ct) is not true) throw new ValidationException("Elige un edificio activo.");
         }
         await using (var cmd = new NpgsqlCommand(
-            "INSERT INTO licencias(id, edificio_id, puestos, vence, estado, codigo_hash, nota) VALUES ($1, $2, $3, $4, 'activa', $5, $6)", c, tx))
+            "INSERT INTO licencias(id, edificio_id, puestos, vence, estado, codigo_hash, nota, codigo_cifrado) VALUES ($1, $2, $3, $4, 'activa', $5, $6, $7)", c, tx))
         {
             cmd.Parameters.AddWithValue(id);
             cmd.Parameters.AddWithValue(edificioId);
@@ -136,6 +137,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
             cmd.Parameters.AddWithValue(vence);
             cmd.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
             cmd.Parameters.AddWithValue((object?)n ?? DBNull.Value);
+            cmd.Parameters.AddWithValue(CifrarCodigo(codigo));
             await cmd.ExecuteNonQueryAsync(ct);
         }
         await db.AuditarAsync(c, tx, actor.Id, edificioId, "Licencia creada", $"{puestos} puesto(s), vence {vence:yyyy-MM-dd}", ct);
@@ -222,15 +224,48 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         await using var c = await db.AbrirAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         var edificio = await EdificioDeLicenciaAsync(c, tx, licenciaId, ct);
-        await using (var u = new NpgsqlCommand("UPDATE licencias SET codigo_hash = $2, actualizada = now() WHERE id = $1", c, tx))
+        await using (var u = new NpgsqlCommand(
+            "UPDATE licencias SET codigo_hash = $2, codigo_cifrado = $3, actualizada = now() WHERE id = $1", c, tx))
         {
             u.Parameters.AddWithValue(licenciaId);
             u.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
+            u.Parameters.AddWithValue(CifrarCodigo(codigo));
             await u.ExecuteNonQueryAsync(ct);
         }
         await db.AuditarAsync(c, tx, actor.Id, edificio, "Código de activación renovado", null, ct);
         await tx.CommitAsync(ct);
         return codigo;
+    }
+
+    // ---------- Código de activación guardado (cifrado) ----------
+
+    /// <summary>Lo que se responde cuando el código se creó antes de guardarse cifrado (solo existe su huella).</summary>
+    public const string SinCodigoGuardado =
+        "Este código se creó antes de que el servidor pudiera guardarlo y no se puede mostrar. Usa «Nuevo código» una vez y desde entonces podrás verlo con tu contraseña.";
+
+    /// <summary>Cifra el código con la clave maestra del servidor para poder mostrarlo después a quien confirme su contraseña.</summary>
+    public byte[] CifrarCodigo(string codigo) => cofre.Cifrar(System.Text.Encoding.UTF8.GetBytes(codigo));
+
+    public string DescifrarCodigo(byte[] blob) => System.Text.Encoding.UTF8.GetString(cofre.Descifrar(blob));
+
+    /// <summary>Código actual de la licencia para STAT (el operador ya confirmó su contraseña).</summary>
+    public async Task<string> VerCodigoAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        Guid edificio; byte[]? blob;
+        await using (var q = new NpgsqlCommand("SELECT edificio_id, codigo_cifrado FROM licencias WHERE id = $1", c, tx))
+        {
+            q.Parameters.AddWithValue(licenciaId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new ValidationException("No existe esa licencia.");
+            edificio = r.GetGuid(0);
+            blob = r.IsDBNull(1) ? null : (byte[])r[1];
+        }
+        if (blob is null) throw new ValidationException(SinCodigoGuardado);
+        await db.AuditarAsync(c, tx, actor.Id, edificio, "Código de activación consultado", null, ct);
+        await tx.CommitAsync(ct);
+        return DescifrarCodigo(blob);
     }
 
     // ---------- Puestos ----------

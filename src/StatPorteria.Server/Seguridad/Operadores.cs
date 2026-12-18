@@ -181,6 +181,40 @@ public sealed class Operadores(BaseServidor db)
         await q.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>
+    /// Confirma la contraseña del operador que ya tiene sesión (para ver datos sensibles, como un código de activación).
+    /// Cuenta los intentos fallidos igual que el inicio de sesión.
+    /// </summary>
+    public async Task ConfirmarClaveAsync(Operador actor, string? clave, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        string hash; int intentos; DateTime? bloqueado;
+        await using (var q = new NpgsqlCommand("SELECT pass_hash, intentos, bloqueado_hasta FROM operadores WHERE id = $1 FOR UPDATE", c, tx))
+        {
+            q.Parameters.AddWithValue(actor.Id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new ValidationException("La contraseña no es correcta.");
+            hash = r.GetString(0); intentos = r.GetInt32(1); bloqueado = r.IsDBNull(2) ? null : r.GetDateTime(2);
+        }
+        var ahora = DateTime.UtcNow;
+        if (bloqueado is { } hasta && hasta > ahora)
+            throw new ValidationException("Demasiados intentos fallidos. Espera 5 minutos e intenta de nuevo.");
+        var bien = Contrasenas.Verificar(clave ?? "", hash);
+        var bloquear = !bien && intentos + 1 >= IntentosAntesDeBloquear;
+        await using (var u = new NpgsqlCommand("UPDATE operadores SET intentos = $1, bloqueado_hasta = $2 WHERE id = $3", c, tx))
+        {
+            u.Parameters.AddWithValue(bien || bloquear ? 0 : intentos + 1);
+            u.Parameters.AddWithValue(bloquear ? ahora.Add(TiempoBloqueo) : DBNull.Value);
+            u.Parameters.AddWithValue(actor.Id);
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        if (!bien) await db.AuditarAsync(c, tx, actor.Id, null, "Contraseña incorrecta al ver un código", null, ct);
+        await tx.CommitAsync(ct);
+        if (!bien)
+            throw new ValidationException(bloquear ? "Demasiados intentos fallidos. El usuario queda bloqueado 5 minutos." : "La contraseña no es correcta.");
+    }
+
     public async Task CambiarClaveAsync(Operador actor, string? actual, string? nueva, CancellationToken ct = default)
     {
         await using var c = await db.AbrirAsync(ct);

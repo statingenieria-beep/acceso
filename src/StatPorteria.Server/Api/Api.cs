@@ -10,6 +10,7 @@ namespace StatPorteria.Server.Api;
 
 public sealed record SolicitudSesion(string? Usuario, string? Clave);
 public sealed record SolicitudClave(string? Actual, string? Nueva);
+public sealed record SolicitudConfirmarClave(string? Clave);
 public sealed record SolicitudOperador(string? Usuario, string? Nombre, string? Clave);
 public sealed record SolicitudEdificio(string? Nombre, string? Nit, string? Contacto);
 public sealed record SolicitudLicencia(int Puestos, DateOnly Vence, string? Nota);
@@ -173,6 +174,14 @@ public static class Api
 
         panel.MapPost("/licencias/{id:guid}/codigo", async (Guid id, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(new { codigo = await l.NuevoCodigoAsync(Actual(ctx), id, ct) }));
+
+        // Ver el código actual: pide otra vez la contraseña del operador.
+        panel.MapPost("/licencias/{id:guid}/ver-codigo", async (Guid id, SolicitudConfirmarClave s, LicenciasService l, Operadores ops,
+            HttpContext ctx, CancellationToken ct) =>
+        {
+            await ops.ConfirmarClaveAsync(Actual(ctx), s.Clave, ct);
+            return Results.Ok(new { codigo = await l.VerCodigoAsync(Actual(ctx), id, ct) });
+        }).RequireRateLimiting("acceso");
 
         panel.MapGet("/licencias/{id:guid}/puestos", async (Guid id, LicenciasService l, CancellationToken ct) =>
             Results.Ok(await l.ListarPuestosAsync(id, ct)));

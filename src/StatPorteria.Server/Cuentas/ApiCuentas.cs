@@ -102,7 +102,7 @@ public static class ApiCuentas
         g.MapPost("/edificios", async (SolicitudEdificioCuenta s, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
         {
             var (edificio, codigo) = await cuentas.CrearEdificioAsync(Actual(ctx), s.Nombre, s.Direccion, ct);
-            return Results.Ok(new { edificio, codigo });
+            return Results.Ok(new { edificio, codigo, prueba = codigo is not null });
         });
 
         // El dueño de la cuenta abre el panel del edificio (visitas, correspondencia, directorio, reporte) sin otra clave.
@@ -118,6 +118,11 @@ public static class ApiCuentas
 
         g.MapPost("/licencias/{id:guid}/codigo", async (Guid id, CuentasService cuentas, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(new { codigo = await cuentas.NuevoCodigoAsync(Actual(ctx), id, ct) }));
+
+        // Ver el código actual de una licencia: pide otra vez la contraseña de la cuenta.
+        g.MapPost("/licencias/{id:guid}/ver-codigo", async (Guid id, SolicitudClaveTemporal s, CuentasService cuentas, HttpContext ctx,
+            CancellationToken ct) => Results.Ok(new { codigo = await cuentas.VerCodigoAsync(Actual(ctx), id, s.Clave, ct) }))
+            .RequireRateLimiting("acceso");
 
         g.MapGet("/descargar", (HttpContext ctx, IConfiguration config) =>
         {

@@ -88,7 +88,7 @@ async function cargarEdificiosCuenta() {
   for (const e of edificios) {
     const li = el('li');
     li.append(celda(e.nombre, e.direccion || ''));
-    if (e.licencias.length === 0) li.append(celda('Sin licencia', 'Comunícate con STAT'));
+    if (e.licencias.length === 0) li.append(celda('Sin licencia', 'La prueba gratis es solo para el primer edificio. Comunícate con STAT para la licencia de este.'));
     const ver = el('button', 'Ver datos', 'peq sinmargen');
     ver.title = 'Visitas, correspondencia, directorio y reportes de este edificio';
     ver.addEventListener('click', () => accionCuenta(async () => {
@@ -103,6 +103,7 @@ async function cargarEdificiosCuenta() {
       d.append(el('span', `${l.puestosActivos} de ${l.puestos} portería(s) activada(s)` +
         (l.ultimoContacto ? ` · última conexión ${cuando(l.ultimoContacto)}` : '')));
       li.append(d);
+      li.append(filaCodigo(e.nombre, l));
       const acciones = el('div', null, 'acciones');
       const b = el('button', 'Nuevo código', 'sec peq sinmargen');
       b.addEventListener('click', () => accionCuenta(async () => {
@@ -124,6 +125,51 @@ async function cargarEdificiosCuenta() {
     ul.append(li);
   }
 }
+
+// Código de la licencia oculto; el ojo pide la contraseña de la cuenta y entonces lo muestra.
+function filaCodigo(edificio, l) {
+  const d = el('div', null, 'codigo-oculto');
+  d.append(el('span', 'Código de activación:', 'gris'));
+  if (!l.codigoGuardado) {
+    d.append(el('span', 'no se puede mostrar (se creó antes). Usa «Nuevo código» para poder verlo.', 'gris peq'));
+    return d;
+  }
+  const valor = el('code', '••••-••••-••••');
+  const ojo = el('button', '👁', 'sec peq sinmargen ojo');
+  ojo.title = 'Ver el código (pide tu contraseña)';
+  ojo.setAttribute('aria-label', 'Ver el código de activación');
+  ojo.addEventListener('click', () => {
+    if (valor.dataset.visible) { valor.textContent = '••••-••••-••••'; delete valor.dataset.visible; ojo.textContent = '👁'; return; }
+    codigoPendiente = { edificio, licencia: l, valor, ojo };
+    $('vc-quien').textContent = edificio;
+    $('vc-clave').value = '';
+    $('vc-error').textContent = '';
+    $('dlg-ver-codigo').showModal();
+    $('vc-clave').focus();
+  });
+  d.append(valor, ojo);
+  return d;
+}
+
+let codigoPendiente = null;
+
+$('form-ver-codigo').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('vc-error').textContent = '';
+  const enviar = ev.target.querySelector('button[type=submit]');
+  enviar.disabled = true;
+  try {
+    const p = codigoPendiente;
+    const r = await apiCuenta('POST', `/licencias/${p.licencia.id}/ver-codigo`, { clave: $('vc-clave').value });
+    $('vc-clave').value = '';
+    p.valor.textContent = r.codigo;
+    p.valor.dataset.visible = '1';
+    p.ojo.textContent = 'Ocultar';
+    $('dlg-ver-codigo').close();
+    // Se vuelve a ocultar solo al minuto.
+    setTimeout(() => { if (p.valor.dataset.visible) { p.valor.textContent = '••••-••••-••••'; delete p.valor.dataset.visible; p.ojo.textContent = '👁'; } }, 60000);
+  } catch (e) { $('vc-error').textContent = e.message; } finally { enviar.disabled = false; }
+});
 
 function mostrarCodigoCuenta(edificio, codigo) {
   $('cta-codigo-edificio').textContent = edificio;
@@ -172,6 +218,10 @@ $('form-cta-edificio').addEventListener('submit', (ev) => {
     const r = await apiCuenta('POST', '/edificios', { nombre: $('ce-nombre').value, direccion: $('ce-direccion').value });
     ev.target.reset();
     await cargarEdificiosCuenta();
-    mostrarCodigoCuenta(r.edificio.nombre, r.codigo);
+    if (r.codigo) mostrarCodigoCuenta(r.edificio.nombre, r.codigo);
+    else {
+      $('cta-codigo').hidden = true;
+      $('cta-error').textContent = `Edificio «${r.edificio.nombre}» creado. La prueba gratis de 30 días ya la usaste con tu primer edificio: comunícate con STAT para la licencia de este.`;
+    }
   });
 });

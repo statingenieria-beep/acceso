@@ -16,7 +16,8 @@ public sealed record Cuenta(Guid Id, string Correo, string Nombre, string? Telef
 public sealed record CuentaResumen(Guid Id, string Correo, string Nombre, string? Telefono, string? Empresa, string Estado,
     DateTime Creada, DateTime? Revisada, int Edificios);
 
-public sealed record LicenciaCuenta(Guid Id, int Puestos, int PuestosActivos, DateOnly Vence, string Estado, DateTime? UltimoContacto);
+public sealed record LicenciaCuenta(Guid Id, int Puestos, int PuestosActivos, DateOnly Vence, string Estado, DateTime? UltimoContacto,
+    bool CodigoGuardado = false);
 
 public sealed record EdificioCuenta(Guid Id, string Nombre, string? Direccion, IReadOnlyList<LicenciaCuenta> Licencias);
 
@@ -168,7 +169,8 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
             SELECT e.id, e.nombre, e.contacto, l.id, l.puestos,
                    (SELECT count(*) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')::int,
                    l.vence, l.estado,
-                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube')
+                   (SELECT max(p.ultimo_contacto) FROM puestos p WHERE p.licencia_id = l.id AND p.activo AND p.tipo <> 'nube'),
+                   l.codigo_cifrado IS NOT NULL
             FROM edificios e LEFT JOIN licencias l ON l.edificio_id = e.id
             WHERE e.cuenta_id = $1 AND e.activo
             ORDER BY lower(e.nombre), e.id, l.vence DESC
@@ -182,16 +184,16 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
             if (lista.Count == 0 || lista[^1].Id != id) lista.Add((id, r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), []));
             if (!r.IsDBNull(3))
                 lista[^1].Lic.Add(new LicenciaCuenta(r.GetGuid(3), r.GetInt32(4), r.GetInt32(5), r.GetFieldValue<DateOnly>(6),
-                    r.GetString(7), r.IsDBNull(8) ? null : r.GetDateTime(8)));
+                    r.GetString(7), r.IsDBNull(8) ? null : r.GetDateTime(8), r.GetBoolean(9)));
         }
         return lista.Select(x => new EdificioCuenta(x.Id, x.Nombre, x.Dir, x.Lic)).ToList();
     }
 
     /// <summary>
-    /// Crea un edificio con su licencia de prueba (1 portería, 30 días). Devuelve el código de activación,
-    /// que solo se muestra esta vez.
+    /// Crea un edificio. Solo el primero de cada correo recibe la licencia de prueba (1 portería, 30 días) y su código
+    /// de activación; los demás quedan sin licencia hasta que STAT la cree (Codigo null).
     /// </summary>
-    public async Task<(EdificioCuenta Edificio, string Codigo)> CrearEdificioAsync(Cuenta cuenta, string? nombre, string? direccion,
+    public async Task<(EdificioCuenta Edificio, string? Codigo)> CrearEdificioAsync(Cuenta cuenta, string? nombre, string? direccion,
         CancellationToken ct = default)
     {
         var n = Texto(nombre, "el nombre del edificio", 3, 120, true)!;
@@ -228,20 +230,114 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
         {
             throw new ValidationException("Ya tienes un edificio con ese nombre.");
         }
+        await db.AuditarAsync(c, tx, null, edificioId, "Edificio creado por el cliente", $"{n} · {cuenta.Correo}", ct);
+
+        // La prueba gratis es una sola vez por correo: no la recibe un segundo edificio de la cuenta, ni el correo que ya
+        // la usó en una cuenta eliminada (también con variantes como nombre+1@ o puntos en Gmail).
+        bool prueba;
+        await using (var q = new NpgsqlCommand("SELECT count(*) FROM edificios WHERE cuenta_id = $1 AND id <> $2", c, tx))
+        {
+            q.Parameters.AddWithValue(cuenta.Id);
+            q.Parameters.AddWithValue(edificioId);
+            prueba = (long)(await q.ExecuteScalarAsync(ct))! == 0;
+        }
+        if (prueba)
+        {
+            // Se guarda la forma normalizada y la exacta (las cuentas anteriores a esta regla quedaron con la exacta).
+            string[] formas = [.. new[] { CorreoPrueba(cuenta.Correo), cuenta.Correo.Trim().ToLowerInvariant() }.Distinct()];
+            await using var u = new NpgsqlCommand(
+                "INSERT INTO pruebas_usadas(correo) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING", c, tx);
+            u.Parameters.AddWithValue(formas);
+            prueba = await u.ExecuteNonQueryAsync(ct) == formas.Length;
+        }
+        if (!prueba)
+        {
+            await tx.CommitAsync(ct);
+            return ((await EdificiosAsync(cuenta, ct)).Single(e => e.Id == edificioId), null);
+        }
+
         await using (var cmd = new NpgsqlCommand(
-            "INSERT INTO licencias(id, edificio_id, puestos, vence, estado, codigo_hash, nota) VALUES ($1, $2, 1, $3, 'activa', $4, $5)", c, tx))
+            "INSERT INTO licencias(id, edificio_id, puestos, vence, estado, codigo_hash, nota, codigo_cifrado) VALUES ($1, $2, 1, $3, 'activa', $4, $5, $6)", c, tx))
         {
             cmd.Parameters.AddWithValue(Guid.NewGuid());
             cmd.Parameters.AddWithValue(edificioId);
             cmd.Parameters.AddWithValue(vence);
             cmd.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
             cmd.Parameters.AddWithValue($"Prueba {DiasPrueba} días (registro web de {cuenta.Correo})");
+            cmd.Parameters.AddWithValue(licencias.CifrarCodigo(codigo));
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        await db.AuditarAsync(c, tx, null, edificioId, "Edificio creado por el cliente", $"{n} · {cuenta.Correo}", ct);
         await db.AuditarAsync(c, tx, null, edificioId, "Licencia de prueba", $"1 puesto, vence {vence:yyyy-MM-dd}", ct);
         await tx.CommitAsync(ct);
         return ((await EdificiosAsync(cuenta, ct)).Single(e => e.Id == edificioId), codigo);
+    }
+
+    /// <summary>
+    /// Forma del correo con la que se recuerda la prueba gratis: sin mayúsculas, sin lo que va después de «+» y, en
+    /// Gmail, sin puntos (nombre.apellido+1@gmail.com y nombreapellido@gmail.com son el mismo buzón).
+    /// </summary>
+    public static string CorreoPrueba(string correo)
+    {
+        var c = correo.Trim().ToLowerInvariant();
+        var arroba = c.LastIndexOf('@');
+        if (arroba <= 0) return c;
+        var (local, dominio) = (c[..arroba], c[(arroba + 1)..]);
+        var mas = local.IndexOf('+');
+        if (mas > 0) local = local[..mas];
+        if (dominio is "gmail.com" or "googlemail.com") { local = local.Replace(".", ""); dominio = "gmail.com"; }
+        return local + "@" + dominio;
+    }
+
+    /// <summary>Código actual de una licencia de la cuenta; pide otra vez la contraseña y cuenta los intentos fallidos.</summary>
+    public async Task<string> VerCodigoAsync(Cuenta cuenta, Guid licenciaId, string? clave, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        string hash; int intentos; DateTime? bloqueado;
+        await using (var q = new NpgsqlCommand("SELECT pass_hash, intentos, bloqueado_hasta FROM cuentas WHERE id = $1 FOR UPDATE", c, tx))
+        {
+            q.Parameters.AddWithValue(cuenta.Id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new ValidationException("La contraseña no es correcta.");
+            hash = r.GetString(0); intentos = r.GetInt32(1); bloqueado = r.IsDBNull(2) ? null : r.GetDateTime(2);
+        }
+        var ahora = DateTime.UtcNow;
+        if (bloqueado is { } hasta && hasta > ahora)
+            throw new ValidationException("Demasiados intentos fallidos. Espera 5 minutos e intenta de nuevo.");
+        var bien = Contrasenas.Verificar(clave ?? "", hash);
+        var bloquear = !bien && intentos + 1 >= Operadores.IntentosAntesDeBloquear;
+        await using (var u = new NpgsqlCommand("UPDATE cuentas SET intentos = $1, bloqueado_hasta = $2 WHERE id = $3", c, tx))
+        {
+            u.Parameters.AddWithValue(bien || bloquear ? 0 : intentos + 1);
+            u.Parameters.AddWithValue(bloquear ? ahora.Add(Operadores.TiempoBloqueo) : DBNull.Value);
+            u.Parameters.AddWithValue(cuenta.Id);
+            await u.ExecuteNonQueryAsync(ct);
+        }
+        if (!bien)
+        {
+            await tx.CommitAsync(ct);
+            throw new ValidationException(bloquear ? "Demasiados intentos fallidos. La cuenta queda bloqueada 5 minutos." : "La contraseña no es correcta.");
+        }
+
+        Guid edificio; byte[]? blob;
+        await using (var q = new NpgsqlCommand(
+            """
+            SELECT l.edificio_id, l.codigo_cifrado FROM licencias l JOIN edificios e ON e.id = l.edificio_id
+            JOIN cuentas a ON a.id = e.cuenta_id AND a.estado = 'aprobada'
+            WHERE l.id = $1 AND e.cuenta_id = $2 AND e.activo
+            """, c, tx))
+        {
+            q.Parameters.AddWithValue(licenciaId);
+            q.Parameters.AddWithValue(cuenta.Id);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new ValidationException("Esa licencia no es de tu cuenta.");
+            edificio = r.GetGuid(0);
+            blob = r.IsDBNull(1) ? null : (byte[])r[1];
+        }
+        if (blob is null) { await tx.CommitAsync(ct); throw new ValidationException(LicenciasService.SinCodigoGuardado); }
+        await db.AuditarAsync(c, tx, null, edificio, "Código de activación consultado por el cliente", cuenta.Correo, ct);
+        await tx.CommitAsync(ct);
+        return licencias.DescifrarCodigo(blob);
     }
 
     /// <summary>Código de activación nuevo para una licencia de la cuenta (el anterior deja de servir).</summary>
@@ -263,10 +359,12 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
             q.Parameters.AddWithValue(cuenta.Id);
             edificio = await q.ExecuteScalarAsync(ct) as Guid? ?? throw new ValidationException("Esa licencia no es de tu cuenta.");
         }
-        await using (var u = new NpgsqlCommand("UPDATE licencias SET codigo_hash = $2, actualizada = now() WHERE id = $1", c, tx))
+        await using (var u = new NpgsqlCommand(
+            "UPDATE licencias SET codigo_hash = $2, codigo_cifrado = $3, actualizada = now() WHERE id = $1", c, tx))
         {
             u.Parameters.AddWithValue(licenciaId);
             u.Parameters.AddWithValue(Tokens.Hash(Tokens.NormalizarCodigo(codigo)));
+            u.Parameters.AddWithValue(licencias.CifrarCodigo(codigo));
             await u.ExecuteNonQueryAsync(ct);
         }
         await db.AuditarAsync(c, tx, null, edificio, "Código de activación renovado por el cliente", cuenta.Correo, ct);
