@@ -38,7 +38,7 @@ public sealed partial class UsuariosService(BaseDeDatos db)
     public Usuario IniciarSesion(string? usuario, string? contrasena)
     {
         const string Generico = "Usuario o contraseña incorrectos.";
-        var nombre = TextKeys.Clean(usuario);
+        var nombre = TextKeys.Clean(usuario).ToLowerInvariant(); // los usuarios se guardan en minúsculas
         using var c = db.Abrir();
         using var tx = c.BeginTransaction();
         var fila = LeerPorNombre(c, tx, nombre);
@@ -75,6 +75,59 @@ public sealed partial class UsuariosService(BaseDeDatos db)
         tx.Commit();
         return fila.Usuario;
     }
+
+    /// <summary>
+    /// El dueño de la cuenta de cliente (correo) entra con la misma clave de la web. Después de que el servidor confirma
+    /// el correo y la clave, se crea o se pone al día su usuario administrador local (aunque lo hubieran eliminado o
+    /// desactivado), para que la próxima vez entre también sin internet. Así nunca se queda por fuera de su edificio.
+    /// </summary>
+    public Usuario AsegurarDuenoCuenta(string? correo, string? nombre, string? contrasena)
+    {
+        var user = TextKeys.Clean(correo).ToLowerInvariant();
+        if (!CorreoPattern().IsMatch(user)) throw new ValidationException("Escribe el correo de la cuenta.");
+        if (string.IsNullOrEmpty(contrasena) || contrasena.Length > 200) throw new ValidationException("Escribe la contraseña.");
+        var limpio = TextKeys.Clean(nombre);
+        if (limpio.Length is < 3 or > 80 || !limpio.Any(char.IsLetter)) limpio = "Administrador de la cuenta";
+        var hash = Contrasenas.Hash(contrasena, Iteraciones);
+        var now = BaseDeDatos.Ahora();
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        long id;
+        if (Sql.Scalar(c, tx, "SELECT id FROM users WHERE username = $u", ("$u", user)) is long existente)
+        {
+            id = existente;
+            Sql.Exec(c, tx,
+                """
+                UPDATE users SET full_name = $n, role = $r, pass_hash = $h, must_change = 0, active = 1, deleted = 0,
+                                 failed_attempts = 0, locked_until = NULL, last_login = $now, updated_at = $now
+                WHERE id = $id
+                """,
+                ("$n", limpio), ("$r", (int)Rol.Administrador), ("$h", hash), ("$now", now), ("$id", id));
+        }
+        else
+        {
+            id = (long)Sql.Scalar(c, tx,
+                """
+                INSERT INTO users(username, full_name, role, pass_hash, must_change, last_login, created_at, updated_at)
+                VALUES ($u, $n, $r, $h, 0, $now, $now, $now) RETURNING id
+                """,
+                ("$u", user), ("$n", limpio), ("$r", (int)Rol.Administrador), ("$h", hash), ("$now", now))!;
+        }
+        Auditar(c, tx, id, "Inicio de sesión con la cuenta", user);
+        tx.Commit();
+        return Leer(c, null, id)!.Usuario;
+    }
+
+    /// <summary>Hay un usuario con ese nombre (activo o no) en este PC.</summary>
+    public bool Existe(string? usuario)
+    {
+        using var c = db.Abrir();
+        return Sql.Scalar(c, null, "SELECT 1 FROM users WHERE username = $u AND deleted = 0",
+            ("$u", TextKeys.Clean(usuario).ToLowerInvariant())) is not null;
+    }
+
+    /// <summary>Lo escrito parece el correo de una cuenta de cliente (no un usuario del programa).</summary>
+    public static bool EsCorreo(string? texto) => TextKeys.Clean(texto).Contains('@');
 
     public bool DebeCambiarContrasena(Usuario u)
     {
@@ -331,4 +384,7 @@ public sealed partial class UsuariosService(BaseDeDatos db)
 
     [GeneratedRegex(@"\A[a-z0-9._-]{3,30}\z")]
     private static partial Regex UserPattern();
+
+    [GeneratedRegex(@"\A[^@\s]{1,64}@[^@\s]{1,120}\.[a-z0-9-]{2,}\z")]
+    private static partial Regex CorreoPattern();
 }

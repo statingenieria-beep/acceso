@@ -1,4 +1,5 @@
 using StatPorteria.Core.Datos;
+using StatPorteria.Core.Sincronizacion;
 using StatPorteria.Core.Usuarios;
 
 namespace StatPorteria.App;
@@ -40,10 +41,11 @@ internal static class Program
         }
 
         var usuarios = new UsuariosService(db);
+        var sync = new SincronizacionService(db);
         while (true)
         {
             Usuario usuario;
-            using (var acceso = new AccesoForm(usuarios))
+            using (var acceso = new AccesoForm(usuarios, sync))
             {
                 if (acceso.ShowDialog() != DialogResult.OK || acceso.Usuario is null) return;
                 usuario = acceso.Usuario;
@@ -55,7 +57,7 @@ internal static class Program
                 if (cambio.ShowDialog() != DialogResult.OK) continue;
             }
 
-            using var main = new MainForm(db, usuarios, usuario);
+            using var main = new MainForm(db, usuarios, usuario, sync);
             Application.Run(main);
             if (!main.CerrarSesion) return;
         }

@@ -86,10 +86,40 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
 
     public async Task<(Cuenta Cuenta, string Token)> IniciarSesionAsync(string? correo, string? clave, CancellationToken ct = default)
     {
-        var co = TextKeys.Clean(correo).ToLowerInvariant();
-        if (co.Length is 0 or > 160 || string.IsNullOrEmpty(clave) || clave.Length > 200) throw new ValidationException(Generico);
         await using var c = await db.AbrirAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
+        var (id, _) = await VerificarClaveAsync(c, tx, correo, clave, ct);
+        var token = await NuevaSesionAsync(c, tx, id, ct);
+        await tx.CommitAsync(ct);
+        return ((await CuentaAsync(id, ct))!, token);
+    }
+
+    /// <summary>
+    /// El dueño de la cuenta entra en el programa del PC o en el celular de uno de sus edificios con el correo y la
+    /// clave de la web. Devuelve su nombre; falla si la clave no es correcta o el edificio no es de esa cuenta.
+    /// </summary>
+    public async Task<string> VerificarDuenoAsync(Guid edificioId, string? correo, string? clave, CancellationToken ct = default)
+    {
+        await using var c = await db.AbrirAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        var (id, estado) = await VerificarClaveAsync(c, tx, correo, clave, ct);
+        await tx.CommitAsync(ct);
+        var cuenta = (await CuentaAsync(id, ct))!;
+        if (estado != "aprobada") throw new ValidationException("Tu cuenta aún no está aprobada por STAT.");
+        if (cuenta.DebeCambiar) throw new ValidationException("Primero cambia la contraseña temporal de tu cuenta en la página web.");
+        await using var q = new NpgsqlCommand("SELECT 1 FROM edificios WHERE id = $1 AND cuenta_id = $2 AND activo", c);
+        q.Parameters.AddWithValue(edificioId);
+        q.Parameters.AddWithValue(id);
+        if (await q.ExecuteScalarAsync(ct) is null) throw new ValidationException("Este edificio no pertenece a esa cuenta.");
+        return cuenta.Nombre;
+    }
+
+    /// <summary>Correo y clave de una cuenta, con bloqueo de 5 minutos tras varios intentos fallidos.</summary>
+    private async Task<(Guid Id, string Estado)> VerificarClaveAsync(NpgsqlConnection c, NpgsqlTransaction tx, string? correo, string? clave,
+        CancellationToken ct)
+    {
+        var co = TextKeys.Clean(correo).ToLowerInvariant();
+        if (co.Length is 0 or > 160 || string.IsNullOrEmpty(clave) || clave.Length > 200) throw new ValidationException(Generico);
 
         Guid id; string hash, estado; int intentos; DateTime? bloqueado;
         await using (var q = new NpgsqlCommand(
@@ -132,9 +162,7 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
             u.Parameters.AddWithValue(id);
             await u.ExecuteNonQueryAsync(ct);
         }
-        var token = await NuevaSesionAsync(c, tx, id, ct);
-        await tx.CommitAsync(ct);
-        return ((await CuentaAsync(id, ct))!, token);
+        return (id, estado);
     }
 
     public async Task<Cuenta?> DeTokenAsync(string? token, CancellationToken ct = default)

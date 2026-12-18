@@ -94,6 +94,64 @@ public sealed class CuentasTests(ServidorFixture f)
         Assert.Contains(resumen, l => l.GetProperty("edificio").GetString() == nombre && l.GetProperty("nota").GetString()!.StartsWith("Prueba 30 días"));
     }
 
+    [Fact]
+    public async Task El_dueno_de_la_cuenta_entra_al_PC_con_su_correo()
+    {
+        var correo = CorreoNuevo();
+        var c = await AprobadaAsync(correo);
+        var r = await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Robles " + Guid.NewGuid().ToString("N")[..6] });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        var codigo = (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString()!;
+
+        var carpeta = Path.Combine(Path.GetTempPath(), "stat-cuenta-pc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var db = new StatPorteria.Core.Datos.BaseDeDatos(Path.Combine(carpeta, "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            var usuarios = new StatPorteria.Core.Usuarios.UsuariosService(db) { Iteraciones = 10_000 };
+            var adminPc = usuarios.CrearPrimerAdministrador("porteria", "Admin PC", "Clave-PC-123");
+            var sync = new StatPorteria.Core.Sincronizacion.SincronizacionService(db);
+            StatPorteria.Core.Sincronizacion.ServidorHttp Servidor() => new(f.Cliente());
+            await sync.ActivarAsync(adminPc, "http://localhost", codigo, "PC portería", _ => Servidor());
+
+            // Clave equivocada u otro correo: no entra.
+            var ex = await Assert.ThrowsAsync<StatPorteria.Core.Common.ValidationException>(() =>
+                sync.EntrarConCuentaAsync(Servidor(), correo, "otra-clave-mala"));
+            Assert.Contains("incorrect", ex.Message);
+            var otro = CorreoNuevo();
+            await AprobadaAsync(otro);
+            ex = await Assert.ThrowsAsync<StatPorteria.Core.Common.ValidationException>(() => sync.EntrarConCuentaAsync(Servidor(), otro, Clave));
+            Assert.Contains("no pertenece", ex.Message);
+
+            // Con el correo y la clave de la web entra como administrador (en mayúsculas también).
+            var dueno = await sync.EntrarConCuentaAsync(Servidor(), correo.ToUpperInvariant(), Clave);
+            Assert.Equal(correo, dueno.NombreUsuario);
+            Assert.Equal("Marta Ruiz", dueno.Nombre);
+            Assert.Equal(StatPorteria.Core.Usuarios.Rol.Administrador, dueno.Rol);
+            Assert.False(usuarios.DebeCambiarContrasena(dueno));
+
+            // Después entra sin internet con lo guardado en el PC.
+            Assert.Equal(dueno.Id, usuarios.IniciarSesion(correo, Clave).Id);
+
+            // Si lo desactivan, al volver a entrar con la cuenta queda activo otra vez (no se queda por fuera).
+            usuarios.Desactivar(adminPc, dueno.Id);
+            Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => usuarios.IniciarSesion(correo, Clave));
+            Assert.Equal(dueno.Id, (await sync.EntrarConCuentaAsync(Servidor(), correo, Clave)).Id);
+            Assert.Equal(dueno.Id, usuarios.IniciarSesion(correo, Clave).Id);
+
+            // Sube al servidor como un usuario más del edificio.
+            Assert.Null((await sync.SincronizarAsync(Servidor())).Error);
+
+            // Sin token de puesto el servidor no responde.
+            var sin = await f.Cliente().PostAsJsonAsync("/api/puestos/cuenta", new { correo, clave = Clave });
+            Assert.Equal(HttpStatusCode.Unauthorized, sin.StatusCode);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(carpeta, true); } catch (IOException) { }
+        }
+    }
+
     private async Task<HttpClient> AprobadaAsync(string correo)
     {
         var c = Cliente();
