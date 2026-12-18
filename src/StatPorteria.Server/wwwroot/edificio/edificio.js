@@ -291,13 +291,21 @@ function pintarDirectorio() {
   $('d-conteo').textContent = `${n} destino(s)`;
 }
 
+let relojCambios = null;
+const MOSTRAR_APLICADOS_MS = 60 * 1000;
+
 function pintarCambios() {
   const ul = $('d-cambios-lista');
   ul.replaceChildren();
-  // Se muestran los pendientes, los que fallaron y los aplicados de las últimas 24 horas.
-  const limite = Date.now() - 24 * 3600 * 1000;
+  clearTimeout(relojCambios);
+  // Se muestran los pendientes y los que fallaron; los aplicados solo un minuto, como confirmación, y luego se quitan.
+  let proximo = Infinity;
   for (const c of cambios) {
-    if (c.aplicado && !c.error && new Date(c.aplicado).getTime() < limite) continue;
+    if (c.aplicado && !c.error) {
+      const queda = new Date(c.aplicado).getTime() + MOSTRAR_APLICADOS_MS - Date.now();
+      if (queda <= 0) continue;
+      proximo = Math.min(proximo, queda);
+    }
     const li = el('li');
     const [txt, clase] = !c.aplicado ? ['Esperando a portería', 'ambar'] : c.error ? ['No se aplicó', 'rojo'] : ['Aplicado', 'verde'];
     li.append(el('span', txt, 'etiqueta ' + clase), el('span', c.descripcion),
@@ -305,6 +313,7 @@ function pintarCambios() {
     ul.append(li);
   }
   $('d-cambios').hidden = ul.children.length === 0;
+  if (proximo !== Infinity) relojCambios = setTimeout(pintarCambios, proximo + 200);
 }
 
 async function enviarCambio(ruta, cuerpo) {
