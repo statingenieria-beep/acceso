@@ -23,6 +23,9 @@ public sealed record RespuestaSubida(LicenciaFirmada Licencia, IReadOnlyList<Com
 public sealed record RespuestaCompartir(LicenciaFirmada Licencia, IReadOnlyList<CambioUid> Remaps, IReadOnlyList<FilaReplica> Cambios,
     long Hasta, bool HayMas);
 
+/// <summary>Última versión del programa en el servidor; la versión y la huella van firmadas con la clave de las licencias.</summary>
+public sealed record InfoActualizacion(string? Version, string? Sha256, long Tamano, string? Firma);
+
 /// <summary>El servidor respondió, pero rechazó la solicitud (puesto desactivado, licencia suspendida, código malo…).</summary>
 public sealed class RechazoServidorException(string message, HttpStatusCode codigo, LicenciaFirmada? licencia = null)
     : Exception(message)
@@ -57,10 +60,17 @@ public interface IServidorRemoto
     /// </summary>
     Task<RespuestaCompartir> CompartirAsync(string token, IReadOnlyList<FilaReplica> cambios, long desde, CancellationToken ct = default) =>
         throw new NotSupportedException();
+
+    /// <summary>Última versión del programa que ofrece el servidor (null en Version si no hay).</summary>
+    Task<InfoActualizacion> ActualizacionAsync(string token, CancellationToken ct = default) => throw new NotSupportedException();
+
+    /// <summary>Descarga el instalador de la última versión al archivo dado.</summary>
+    Task DescargarActualizacionAsync(string token, string destino, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
 /// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
-public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
+/// <param name="largo">Cliente sin tiempo de espera corto para descargar el instalador (si falta, se usa <paramref name="http"/>).</param>
+public sealed class ServidorHttp(HttpClient http, HttpClient? largo = null) : IServidorRemoto
 {
     private static readonly JsonSerializerOptions Json = VerificadorLicencia.Json;
 
@@ -69,8 +79,12 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
         (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0)).ToString(3);
 
     /// <summary>Crea un cliente para la dirección dada, con tiempo de espera corto para no colgar la portería.</summary>
-    public static ServidorHttp Para(string url) =>
-        new(new HttpClient { BaseAddress = new Uri(SincronizacionService.NormalizarUrl(url) + "/"), Timeout = TimeSpan.FromSeconds(30) });
+    public static ServidorHttp Para(string url)
+    {
+        var baseUrl = new Uri(SincronizacionService.NormalizarUrl(url) + "/");
+        return new(new HttpClient { BaseAddress = baseUrl, Timeout = TimeSpan.FromSeconds(30) },
+            new HttpClient { BaseAddress = baseUrl, Timeout = Timeout.InfiniteTimeSpan });
+    }
 
     public async Task<string> ClavePublicaAsync(CancellationToken ct = default)
     {
@@ -123,6 +137,30 @@ public sealed class ServidorHttp(HttpClient http) : IServidorRemoto
         return await r.Content.ReadFromJsonAsync<RespuestaCompartir>(Json, ct) is { Licencia: not null } cuerpo
             ? cuerpo with { Remaps = cuerpo.Remaps ?? [], Cambios = cuerpo.Cambios ?? [] }
             : throw new RechazoServidorException("Respuesta vacía del servidor.", r.StatusCode);
+    }
+
+    public async Task<InfoActualizacion> ActualizacionAsync(string token, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "api/puestos/actualizacion");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var r = await http.SendAsync(req, ct);
+        if (r.StatusCode == HttpStatusCode.NotFound) throw new NotSupportedException(); // servidor anterior
+        await Revisar(r, ct);
+        return await r.Content.ReadFromJsonAsync<InfoActualizacion>(Json, ct) ?? new InfoActualizacion(null, null, 0, null);
+    }
+
+    public async Task DescargarActualizacionAsync(string token, string destino, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, "api/puestos/actualizacion/descargar");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        // El instalador pesa decenas de MB: más tiempo que una sincronización normal.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(20));
+        using var r = await (largo ?? http).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        await Revisar(r, cts.Token);
+        await using var origen = await r.Content.ReadAsStreamAsync(cts.Token);
+        await using var archivo = File.Create(destino);
+        await origen.CopyToAsync(archivo, cts.Token);
     }
 
     private sealed record CuerpoSubida(int Recibidos, LicenciaFirmada? Licencia, List<ComandoRemoto>? Comandos);

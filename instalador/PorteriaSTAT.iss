@@ -53,3 +53,5 @@ Name: "{userdesktop}\Portería STAT"; Filename: "{app}\STAT Porteria.exe"; Tasks
 
 [Run]
 Filename: "{app}\STAT Porteria.exe"; Description: "Abrir Portería STAT"; Flags: nowait postinstall skipifsilent
+; Actualización automática (instalación silenciosa): vuelve a abrir el programa al terminar.
+Filename: "{app}\STAT Porteria.exe"; Flags: nowait; Check: WizardSilent

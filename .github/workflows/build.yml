@@ -82,6 +82,9 @@ jobs:
       - name: Imagen Docker para el NAS
         run: |
           cp programa/Instalar-Porteria-STAT.exe descargas/Instalar-Porteria-STAT.exe
+          # Versión del programa que el servidor ofrece como actualización automática a los PC.
+          grep -oPm1 '(?<=<Version>)[^<]+' src/StatPorteria.App/StatPorteria.App.csproj > descargas/programa-version.txt
+          cat descargas/programa-version.txt
           docker build -f src/StatPorteria.Server/Dockerfile -t stat-porteria-servidor:latest .
           mkdir -p imagen
           docker save stat-porteria-servidor:latest -o imagen/stat-porteria-servidor.tar

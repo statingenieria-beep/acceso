@@ -119,6 +119,7 @@ app.MapApi();
 app.MapApiEdificio();
 app.MapApiCuentas();
 app.MapApiMovil();
+app.MapApiActualizacion();
 
 app.Run();
 
