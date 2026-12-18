@@ -481,8 +481,8 @@ async function cargarMetricas() {
     caja.append(el('div', titulo, 'gris'), el('strong', String(actual)), el('div', 'este mes', 'gris peq'));
     const barras = el('div', null, 'barras');
     for (const d of datos) {
-      const b = el('div', null, 'barra ' + color);
-      b.style.height = Math.max(2, Math.round(d[clave] / max * 100)) + '%';
+      const b = el('div', null, 'col-mes ' + (d[clave] ? color : 'cero'));
+      b.style.height = (d[clave] ? Math.max(4, Math.round(d[clave] / max * 100)) : 3) + '%';
       b.title = `${MESES[d.mes - 1]} ${d.anio}: ${d[clave]}`;
       barras.append(b);
     }
