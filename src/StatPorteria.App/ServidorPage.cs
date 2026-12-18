@@ -15,6 +15,7 @@ internal sealed class ServidorPage : UserControl
     private readonly SincronizacionService _sync;
     private readonly Usuario _usuario;
     private readonly Func<Task> _sincronizarAhora;
+    private readonly Func<Task<string>>? _buscarActualizacion;
     private readonly BaseDeDatos _db;
     private readonly Func<byte[]?> _clave;
     private readonly Panel _tarjetaBorrar;
@@ -32,8 +33,10 @@ internal sealed class ServidorPage : UserControl
     private readonly TextBox _codigo = new() { Width = 420, Font = Ui.Grande, CharacterCasing = CharacterCasing.Upper, PlaceholderText = "XXXX-XXXX-XXXX-XXXX" };
     private readonly TextBox _puesto = new() { Width = 420, Font = Ui.Grande, Text = "Portería principal", MaxLength = 60 };
 
-    public ServidorPage(SincronizacionService sync, BaseDeDatos db, Usuario usuario, Func<Task> sincronizarAhora, Func<byte[]?> clave)
+    public ServidorPage(SincronizacionService sync, BaseDeDatos db, Usuario usuario, Func<Task> sincronizarAhora, Func<byte[]?> clave,
+        Func<Task<string>>? buscarActualizacion = null)
     {
+        _buscarActualizacion = buscarActualizacion;
         _sync = sync;
         _db = db;
         _clave = clave;
@@ -59,6 +62,18 @@ internal sealed class ServidorPage : UserControl
         var acciones = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 14, 0, 0), BackColor = Color.White };
         acciones.Controls.Add(_botonSync);
         acciones.Controls.Add(Ui.Boton("Desvincular este PC", (_, _) => Desvincular()));
+        if (_buscarActualizacion is not null)
+            acciones.Controls.Add(Ui.Boton($"Buscar actualización (tienes la {ServidorHttp.VersionPrograma})", async (s, _) =>
+            {
+                var b = (Control)s!;
+                b.Enabled = false;
+                try
+                {
+                    var mensaje = await _buscarActualizacion();
+                    if (!IsDisposed) MessageBox.Show(this, mensaje, "Actualización del programa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                finally { if (!b.IsDisposed) b.Enabled = true; }
+            }));
         _tarjetaEstado = Ui.Seccion(680, _estado, _detalle, _error, acciones);
         layout.Controls.Add(_tarjetaEstado);
 
