@@ -223,6 +223,31 @@ public sealed class ServidorTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task Eliminar_edificio_pide_su_nombre_y_borra_todo()
+    {
+        var (op, edificio, creada) = await EdificioConLicenciaAsync(puestos: 2);
+        var nombre = (await op.GetFromJsonAsync<JsonElement>("/api/edificios")).EnumerateArray()
+            .Single(e => e.GetProperty("id").GetGuid() == edificio).GetProperty("nombre").GetString()!;
+        var c = f.Cliente();
+        var act = (await (await c.PostAsJsonAsync("/api/puestos/activar", new { codigo = creada.Codigo, nombre = "PC 1" }))
+            .Content.ReadFromJsonAsync<ActivacionDto>())!;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsJsonAsync($"/api/edificios/{edificio}/eliminar", new { nombre = "otro" })).StatusCode);
+        Assert.Contains((await op.GetFromJsonAsync<JsonElement>("/api/edificios")).EnumerateArray(), e => e.GetProperty("id").GetGuid() == edificio);
+
+        var r = await op.PostAsJsonAsync($"/api/edificios/{edificio}/eliminar", new { nombre = nombre.ToUpperInvariant() });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        Assert.DoesNotContain((await op.GetFromJsonAsync<JsonElement>("/api/edificios")).EnumerateArray(), e => e.GetProperty("id").GetGuid() == edificio);
+        var renovar = new HttpRequestMessage(HttpMethod.Get, "/api/puestos/licencia");
+        renovar.Headers.Authorization = new AuthenticationHeaderValue("Bearer", act.Token);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(renovar)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PostAsJsonAsync("/api/puestos/activar", new { codigo = creada.Codigo, nombre = "PC 2" })).StatusCode);
+        // Solo STAT puede hacerlo.
+        Assert.NotEqual(HttpStatusCode.NoContent, (await f.Cliente().PostAsJsonAsync($"/api/edificios/{edificio}/eliminar", new { nombre })).StatusCode);
+    }
+
+    [Fact]
     public async Task Codigo_nuevo_invalida_el_anterior_y_puesto_desactivado_pierde_acceso()
     {
         var (op, _, creada) = await EdificioConLicenciaAsync(puestos: 3);

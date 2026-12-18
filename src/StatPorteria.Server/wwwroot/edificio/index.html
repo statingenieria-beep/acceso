@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Mi edificio</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/estilos.css?v=2.2.0">
-<link rel="stylesheet" href="edificio.css?v=2.2.0">
-<script src="edificio.js?v=2.2.0" defer></script>
-<script src="cuenta.js?v=2.2.0" defer></script>
+<link rel="stylesheet" href="/estilos.css?v=2.3.0">
+<link rel="stylesheet" href="edificio.css?v=2.3.0">
+<script src="edificio.js?v=2.3.0" defer></script>
+<script src="cuenta.js?v=2.3.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -83,7 +83,7 @@
       <div class="tarjeta pasos">
         <h2>Cómo empezar</h2>
         <ol>
-          <li>Crea tu edificio abajo. Recibes un <strong>código de activación</strong> y 30 días de prueba.</li>
+          <li>Crea tu edificio abajo. El primero recibe un <strong>código de activación</strong> y 30 días de prueba gratis (una sola vez por correo). Para más edificios, STAT te crea la licencia.</li>
           <li>Descarga el instalador y ábrelo en el PC de la portería (crea el acceso directo en el escritorio). <a id="cta-descargar" class="boton" href="/api/cuenta/descargar">Descargar instalador</a> <span id="cta-sin-programa" class="gris" hidden>(el programa estará disponible pronto)</span></li>
           <li>En el programa, abre <strong>Servidor y nube</strong> y escribe la dirección <code id="cta-url"></code> y el código de activación.</li>
           <li>Cuando el programa ya tenga su administrador, usa <strong>Ver datos</strong> en tu edificio para ver visitas, correspondencia, directorio y reportes, sin otra contraseña.</li>
@@ -92,7 +92,7 @@
 
       <div id="cta-codigo" class="aviso" role="status" hidden>
         <strong>Código de activación de <span id="cta-codigo-edificio"></span>:</strong> <code id="cta-codigo-valor"></code>
-        <p>Cópialo ahora: por seguridad no se vuelve a mostrar. Si lo pierdes, pide uno nuevo.</p>
+        <p>Escríbelo en el programa de portería al activarlo. Si lo necesitas después, tócale el ojo 👁 a la licencia y confirma tu contraseña.</p>
       </div>
 
       <div class="tarjeta">
@@ -201,6 +201,18 @@
     </div>
     <p class="error" id="fu-error" role="alert"></p>
     <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-ver-codigo">
+  <form id="form-ver-codigo" method="dialog">
+    <h2>Ver código de activación</h2>
+    <p class="gris" id="vc-quien"></p>
+    <label for="vc-clave">Tu contraseña</label>
+    <input id="vc-clave" type="password" required maxlength="100" autocomplete="current-password">
+    <p class="gris peq">Por seguridad, el código solo se muestra después de confirmar tu contraseña.</p>
+    <p class="error" id="vc-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" data-cerrar>Cancelar</button><button type="submit">Ver código</button></div>
   </form>
 </dialog>
 

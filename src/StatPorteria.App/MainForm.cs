@@ -65,7 +65,7 @@ internal sealed class MainForm : Form
             Agregar("", "Reportes y copias", reportes, reportes.Refrescar);
             var cuentas = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
             Agregar("", "Usuarios", cuentas, cuentas.Refrescar);
-            var servidor = new ServidorPage(_sync, db, usuario, SincronizarAhora, ObtenerClave) { Dock = DockStyle.Fill };
+            var servidor = new ServidorPage(_sync, db, usuario, SincronizarAhora, ObtenerClave, BuscarActualizacionAhora) { Dock = DockStyle.Fill };
             Agregar("", "Servidor y nube", servidor, servidor.Refrescar);
         }
 
@@ -280,6 +280,18 @@ internal sealed class MainForm : Form
             // Nunca interrumpir la portería por la actualización.
         }
         finally { _revisando = false; }
+    }
+
+    /// <summary>Revisión pedida a mano desde «Servidor y nube»: sin esperar las 6 horas; devuelve qué pasó.</summary>
+    private async Task<string> BuscarActualizacionAhora()
+    {
+        var url = _sync.ObtenerEstado().Url;
+        if (string.IsNullOrWhiteSpace(url)) return "Este PC no está activado en el servidor.";
+        if (_remoto is not { } r || r.Url != url) _remoto = r = (url, ServidorHttp.Para(url));
+        if (_actualizacion is null) _ultimaRevision = DateTime.MinValue;
+        await RevisarActualizacion(r.Servidor);
+        if (_actualizacion is { } a) return $"La versión {a.Version} está lista. Toca el botón verde de la barra de abajo para instalarla.";
+        return _sync.MotivoActualizacion ?? "No hay una versión nueva.";
     }
 
     /// <summary>Cierra el programa y ejecuta el instalador en silencio; al terminar abre la versión nueva.</summary>

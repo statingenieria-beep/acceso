@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Servidor</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="estilos.css?v=2.2.0">
-<script src="app.js?v=2.2.0" defer></script>
+<link rel="stylesheet" href="estilos.css?v=2.3.0">
+<script src="app.js?v=2.3.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -87,9 +87,10 @@
         <div id="con-edificio" hidden>
           <h2 id="d-nombre"></h2>
           <p class="gris" id="d-datos"></p>
+          <button type="button" id="d-eliminar" class="sec peq">Eliminar edificio</button>
           <div id="codigo-nuevo" class="aviso" hidden>
             <strong>Código de activación:</strong> <code id="codigo-valor"></code>
-            <p>Cópialo ahora: por seguridad no se vuelve a mostrar. Se escribe en el programa de portería al activarlo.</p>
+            <p>Se escribe en el programa de portería al activarlo. Para verlo después usa «👁 Ver código» en la licencia (pide tu contraseña).</p>
           </div>
           <h3>Licencias</h3>
           <table>
@@ -147,5 +148,15 @@
   </section>
   <p class="error" id="error-general" role="alert"></p>
 </main>
+
+<dialog id="dlg-ver-codigo">
+  <form id="form-ver-codigo" method="dialog">
+    <h2>Ver código de activación</h2>
+    <label for="vc-clave">Tu contraseña de STAT</label>
+    <input id="vc-clave" type="password" required maxlength="100" autocomplete="current-password">
+    <p class="error" id="vc-error" role="alert"></p>
+    <div class="botones"><button type="button" class="sec" id="vc-cancelar">Cancelar</button><button type="submit">Ver código</button></div>
+  </form>
+</dialog>
 </body>
 </html>

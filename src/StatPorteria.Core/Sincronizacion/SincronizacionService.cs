@@ -56,6 +56,12 @@ public sealed class SincronizacionService(BaseDeDatos db)
 
     public bool Activado => Ajuste("token") is not null;
 
+    /// <summary>
+    /// false en la base central del servidor: ella ES los datos compartidos, solo envía su copia para el panel web.
+    /// (Si intentara compartir, volvería a anotar todos sus registros y se perderían los borrados que deben llegar a los PC.)
+    /// </summary>
+    public bool CompartirDatos { get; init; } = true;
+
     public EstadoSync ObtenerEstado()
     {
         using var c = db.Abrir();
@@ -201,7 +207,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
             if (token is null) return new ResultadoSync(0, 0, "Este PC no está activado en el servidor.");
 
             // Servidor con datos compartidos: todas las porterías del edificio trabajan sobre los mismos datos.
-            try
+            if (CompartirDatos) try
             {
                 var (subidos, recibidos) = await CompartirAsync(servidor, token, ct);
                 Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));
@@ -315,18 +321,25 @@ public sealed class SincronizacionService(BaseDeDatos db)
     /// activó este PC. Devuelve la versión y la ruta del instalador listo, o null si no hay nada nuevo.
     /// No lanza por fallas de red ni por un servidor anterior.
     /// </summary>
+    /// <summary>Por qué la última revisión de actualizaciones no dejó una versión lista (para mostrarlo al pedirla a mano).</summary>
+    public string? MotivoActualizacion { get; private set; }
+
     public async Task<(string Version, string Instalador)?> PrepararActualizacionAsync(IServidorRemoto servidor, string versionActual,
         string carpeta, CancellationToken ct = default)
     {
+        (string, string)? No(string motivo) { MotivoActualizacion = motivo; return null; }
         try
         {
             var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
             var pem = Ajuste("clave_publica");
-            if (token is null || pem is null) return null;
+            if (token is null || pem is null) return No("Este PC no está activado en el servidor.");
             var info = await servidor.ActualizacionAsync(token, ct);
-            if (info.Version is not { } v || info.Sha256 is not { Length: 64 } sha || info.Firma is null) return null;
-            if (!Version.TryParse(v, out var nueva) || !Version.TryParse(versionActual, out var actual) || nueva <= actual) return null;
-            if (!VerificadorLicencia.Verificar(pem, TextoActualizacion(v, sha), info.Firma)) return null;
+            if (info.Version is not { } v || info.Sha256 is not { Length: 64 } sha || info.Firma is null)
+                return No("El servidor no tiene una versión del programa para instalar.");
+            if (!Version.TryParse(v, out var nueva) || !Version.TryParse(versionActual, out var actual) || nueva <= actual)
+                return No($"Ya tienes la última versión ({versionActual}). El servidor ofrece la {v}.");
+            if (!VerificadorLicencia.Verificar(pem, TextoActualizacion(v, sha), info.Firma))
+                return No("La versión del servidor no tiene una firma válida para este PC; no se instala.");
 
             Directory.CreateDirectory(carpeta);
             var destino = Path.Combine(carpeta, $"Instalar-Porteria-STAT-{nueva}.exe");
@@ -337,16 +350,21 @@ public sealed class SincronizacionService(BaseDeDatos db)
                     try { File.Delete(viejo); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 var temporal = destino + ".parcial";
                 await servidor.DescargarActualizacionAsync(token, temporal, ct);
-                if (!HuellaCorrecta(temporal, sha)) { File.Delete(temporal); return null; }
+                if (!HuellaCorrecta(temporal, sha)) { File.Delete(temporal); return No("La descarga llegó incompleta o alterada; se intentará de nuevo."); }
                 File.Move(temporal, destino, overwrite: true);
             }
+            MotivoActualizacion = null;
             return (v, destino);
         }
-        catch (Exception e) when (e is NotSupportedException or RechazoServidorException or HttpRequestException or TaskCanceledException
+        catch (NotSupportedException)
+        {
+            return No("El servidor todavía no ofrece actualizaciones (actualiza el servidor del NAS).");
+        }
+        catch (Exception e) when (e is RechazoServidorException or HttpRequestException or TaskCanceledException
                                       or IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException
                                       or System.Text.Json.JsonException)
         {
-            return null;
+            return No("No se pudo revisar o descargar la actualización: " + e.Message);
         }
     }
 

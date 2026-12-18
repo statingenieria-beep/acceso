@@ -53,3 +53,7 @@ a.boton { display: inline-block; margin-left: 8px; background: var(--azul, #0050
 #p-reportes a.boton { margin-left: 0; padding: 10px 16px; font-size: 15px; }
 .filas li .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filas li.inactivo strong { color: var(--gris); }
+
+.codigo-oculto { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.codigo-oculto code { letter-spacing: .5px; }
+.codigo-oculto .ojo { padding: 2px 10px; }

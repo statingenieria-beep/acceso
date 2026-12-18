@@ -81,6 +81,20 @@ async function elegirEdificio(e) {
   await cargarLicencias();
 }
 
+$('d-eliminar').addEventListener('click', () => intentar(async () => {
+  const e = edificioActual;
+  if (!e) return;
+  const nombre = prompt(`Se eliminará «${e.nombre}» con todas sus licencias, sus porterías activadas y los datos que guarda el servidor ` +
+    '(visitas, correspondencia, directorio y usuarios). Los PC de portería dejarán de sincronizar. Esto no se puede deshacer.\n\n' +
+    'Para confirmar, escribe el nombre del edificio:');
+  if (nombre === null) return;
+  await api('POST', `/api/edificios/${e.id}/eliminar`, { nombre });
+  edificioActual = null;
+  $('con-edificio').hidden = true;
+  $('sin-edificio').hidden = false;
+  await cargarEdificios();
+}));
+
 function boton(texto, fn) {
   const b = el('button', texto, 'sec peq');
   b.addEventListener('click', () => intentar(fn));
@@ -119,6 +133,14 @@ async function cargarLicencias() {
             await api('POST', `/api/licencias/${l.id}/suspender`); await cargarLicencias();
           })
         : boton('Reactivar', async () => { await api('POST', `/api/licencias/${l.id}/reactivar`); await cargarLicencias(); }),
+      boton(l.codigoGuardado ? '👁 Ver código' : '👁 Ver código (pide uno nuevo)', async () => {
+        if (!l.codigoGuardado) { alert('Este código se creó antes de que el servidor pudiera guardarlo. Usa «Nuevo código» una vez y desde entonces podrás verlo.'); return; }
+        licenciaCodigo = l;
+        $('vc-clave').value = '';
+        $('vc-error').textContent = '';
+        $('dlg-ver-codigo').showModal();
+        $('vc-clave').focus();
+      }),
       boton('Nuevo código', async () => {
         if (!confirm('El código anterior dejará de servir para activar nuevos PC. ¿Continuar?')) return;
         const r = await api('POST', `/api/licencias/${l.id}/codigo`);
@@ -152,6 +174,21 @@ async function cargarLicencias() {
   ].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
   $('d-recibidos').textContent = partes.length ? partes.join(' · ') : 'Todavía no ha llegado información de la portería.';
 }
+
+let licenciaCodigo = null;
+
+$('vc-cancelar').addEventListener('click', () => $('dlg-ver-codigo').close());
+$('form-ver-codigo').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('vc-error').textContent = '';
+  try {
+    const r = await api('POST', `/api/licencias/${licenciaCodigo.id}/ver-codigo`, { clave: $('vc-clave').value });
+    $('vc-clave').value = '';
+    $('dlg-ver-codigo').close();
+    mostrarCodigo(r.codigo);
+    setTimeout(() => { $('codigo-nuevo').hidden = true; }, 60000);
+  } catch (e) { $('vc-error').textContent = e.message; }
+});
 
 function mostrarCodigo(codigo) {
   $('codigo-valor').textContent = codigo;

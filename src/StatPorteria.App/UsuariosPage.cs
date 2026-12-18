@@ -40,6 +40,7 @@ internal sealed class UsuariosPage : UserControl
         acciones.Controls.Add(Ui.Button("Restablecer contraseña", (_, _) => Restablecer()));
         acciones.Controls.Add(Ui.Button("Desactivar", (_, _) => Desactivar()));
         acciones.Controls.Add(Ui.Button("Reactivar", (_, _) => Reactivar()));
+        acciones.Controls.Add(Ui.Button("Eliminar", (_, _) => Eliminar()));
 
         var arriba = new Panel { Dock = DockStyle.Fill };
         arriba.Controls.Add(_grid);
@@ -125,6 +126,18 @@ internal sealed class UsuariosPage : UserControl
         if (Seleccionada() is not { } c) return;
         if (!Ui.Confirm(this, $"¿Desactivar a {c.Nombre}? Ya no podrá entrar al programa. Sus registros se conservan.", "Desactivar usuario")) return;
         if (Ui.Try(this, () => _usuarios.Desactivar(_actor, c.Id))) Refrescar();
+    }
+
+    private void Eliminar()
+    {
+        if (Seleccionada() is not { } c) return;
+        if (!Ui.Confirm(this, $"¿Eliminar a {c.Nombre} ({c.NombreUsuario})? Ya no podrá entrar al programa ni a la app.", "Eliminar usuario")) return;
+        var borrado = false;
+        if (!Ui.Try(this, () => borrado = _usuarios.Eliminar(_actor, c.Id))) return;
+        if (!borrado)
+            MessageBox.Show(this, "Listo. Como ya hizo registros, su nombre se conserva en el historial de visitas y correspondencia, " +
+                                  "pero ya no aparece en la lista ni puede entrar.", "Eliminar usuario", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Refrescar();
     }
 
     private void Reactivar()

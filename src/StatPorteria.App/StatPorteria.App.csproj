@@ -14,7 +14,7 @@
     <RootNamespace>StatPorteria.App</RootNamespace>
     <Product>Portería STAT</Product>
     <Company>STAT S.A.S.</Company>
-    <Version>1.8.0</Version>
+    <Version>1.9.1</Version>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
     <ApplicationIcon>Marca\porteria.ico</ApplicationIcon>
   </PropertyGroup>

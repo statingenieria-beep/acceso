@@ -300,7 +300,7 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
         try
         {
             var base_ = await BaseAsync(porteriaId, ct);
-            var servicio = new SincronizacionService(base_);
+            var servicio = new SincronizacionService(base_) { CompartirDatos = false };
             if (!servicio.Activado) return new ResultadoSync(0, 0, null);
             ResultadoSync r;
             do r = await servicio.SincronizarAsync(new ServidorInterno(licencias, sync, firma), ct);

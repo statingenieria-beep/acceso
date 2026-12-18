@@ -403,6 +403,12 @@ async function cargarUsuarios() {
           await cargarUsuarios();
         })
         : boton('Reactivar', async () => { await api('POST', `/usuarios/${u.id}/reactivar`); await cargarUsuarios(); }));
+      acciones.append(boton('Eliminar', async () => {
+        if (!window.confirm(`¿Eliminar a ${u.nombre} (${u.usuario})? Ya no podrá entrar al programa ni a la app.`)) return;
+        const r = await api('POST', `/usuarios/${u.id}/eliminar`);
+        if (!r.borrado) window.alert('Listo. Como ya hizo registros, se conserva su nombre en el historial de visitas y correspondencia, pero ya no aparece en la lista ni puede entrar.');
+        await cargarUsuarios();
+      }));
     }
     li.append(celda(u.nombre + (u.yo ? ' (tú)' : ''), u.usuario), celda(u.rol === 'Administrador' ? 'Administrador' : 'Vigilante', ''), estado, acciones);
     ul.append(li);

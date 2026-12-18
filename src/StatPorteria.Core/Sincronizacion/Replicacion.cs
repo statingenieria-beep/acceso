@@ -117,7 +117,7 @@ public sealed class Replicacion(BaseDeDatos db)
     {
         Dictionary<string, object?>? d = tabla switch
         {
-            "users" => Uno(c, "SELECT username, full_name, role, pass_hash, must_change, active, created_at, updated_at FROM users WHERE uid = $u", uid),
+            "users" => Uno(c, "SELECT username, full_name, role, pass_hash, must_change, active, deleted, created_at, updated_at FROM users WHERE uid = $u", uid),
             "places" => Uno(c, "SELECT kind, label, active, created_at, updated_at FROM places WHERE uid = $u", uid),
             "contacts" => Uno(c,
                 """
@@ -298,7 +298,17 @@ public sealed class Replicacion(BaseDeDatos db)
             if (tabla == "parcels") Sql.Exec(c, tx, "DELETE FROM parcel_notices WHERE parcel_id = $id", ("$id", id));
             Sql.Exec(c, tx, $"DELETE FROM {tabla} WHERE id = $id", ("$id", id));
         }
-        catch (SqliteException e) when (e.SqliteErrorCode == 19) { /* tiene referencias: se conserva */ }
+        catch (SqliteException e) when (e.SqliteErrorCode == 19)
+        {
+            // Tiene referencias en esta portería: se conserva, pero desactivado (un usuario eliminado no debe poder entrar).
+            var sql = tabla switch
+            {
+                "users" => "UPDATE users SET active = 0, deleted = 1 WHERE id = $id",
+                "places" or "contacts" => $"UPDATE {tabla} SET active = 0 WHERE id = $id",
+                _ => null,
+            };
+            if (sql is not null) Sql.Exec(c, tx, sql, ("$id", id));
+        }
     }
 
     /// <summary>Pasa las referencias de un registro duplicado al que se conserva.</summary>
@@ -351,12 +361,12 @@ public sealed class Replicacion(BaseDeDatos db)
         [
             ("$n", username), ("$f", d.Texto("full_name") ?? username), ("$r", d.Num("role") ?? 2), ("$h", d.Texto("pass_hash") ?? ""),
             ("$m", d.Num("must_change") ?? 0), ("$a", d.Num("active") ?? 1), ("$c", d.Texto("created_at") ?? BaseDeDatos.Ahora()),
-            ("$up", d.Texto("updated_at") ?? BaseDeDatos.Ahora()), ("$uid", final),
+            ("$up", d.Texto("updated_at") ?? BaseDeDatos.Ahora()), ("$uid", final), ("$del", d.Num("deleted") ?? 0),
         ];
         if (id is null)
-            Sql.Exec(c, tx, "INSERT INTO users(uid, username, full_name, role, pass_hash, must_change, active, created_at, updated_at) VALUES ($uid, $n, $f, $r, $h, $m, $a, $c, $up)", v);
+            Sql.Exec(c, tx, "INSERT INTO users(uid, username, full_name, role, pass_hash, must_change, active, deleted, created_at, updated_at) VALUES ($uid, $n, $f, $r, $h, $m, $a, $del, $c, $up)", v);
         else if (MasNuevo(c, tx, "users", id.Value, d.Texto("updated_at")))
-            Sql.Exec(c, tx, "UPDATE users SET username = $n, full_name = $f, role = $r, pass_hash = $h, must_change = $m, active = $a, updated_at = $up WHERE id = $id",
+            Sql.Exec(c, tx, "UPDATE users SET username = $n, full_name = $f, role = $r, pass_hash = $h, must_change = $m, active = $a, deleted = $del, updated_at = $up WHERE id = $id",
                 [.. v, ("$id", id)]);
         return final;
     }

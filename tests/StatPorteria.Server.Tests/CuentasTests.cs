@@ -94,6 +94,89 @@ public sealed class CuentasTests(ServidorFixture f)
         Assert.Contains(resumen, l => l.GetProperty("edificio").GetString() == nombre && l.GetProperty("nota").GetString()!.StartsWith("Prueba 30 días"));
     }
 
+    private async Task<HttpClient> AprobadaAsync(string correo)
+    {
+        var c = Cliente();
+        var r = await c.PostAsJsonAsync("/api/cuenta/registro", new { nombre = "Marta Ruiz", correo, clave = Clave });
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+        var op = await f.OperadorAsync();
+        (await op.PostAsync($"/api/cuentas/{await IdCuentaAsync(op, correo.ToLowerInvariant())}/aprobar", null)).EnsureSuccessStatusCode();
+        return c;
+    }
+
+    [Fact]
+    public async Task La_prueba_gratis_es_una_sola_vez_por_correo()
+    {
+        var usuario = "prueba" + Guid.NewGuid().ToString("N")[..8];
+        var c = await AprobadaAsync($"{usuario}@gmail.com");
+
+        var primero = await (await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Uno " + usuario })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(primero.GetProperty("prueba").GetBoolean());
+        Assert.NotNull(primero.GetProperty("codigo").GetString());
+
+        // El segundo edificio queda sin licencia: STAT se la crea.
+        var segundo = await (await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Dos " + usuario })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(segundo.GetProperty("prueba").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, segundo.GetProperty("codigo").ValueKind);
+        Assert.Empty(segundo.GetProperty("edificio").GetProperty("licencias").EnumerateArray());
+
+        // Ni borrando la cuenta y registrándose otra vez (tampoco con una variante del mismo Gmail).
+        var op = await f.OperadorAsync();
+        (await op.DeleteAsync($"/api/cuentas/{await IdCuentaAsync(op, $"{usuario}@gmail.com")}")).EnsureSuccessStatusCode();
+        var variante = $"{usuario[..3]}.{usuario[3..]}+otra@gmail.com";
+        var otra = await AprobadaAsync(variante);
+        var tercero = await (await otra.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Tres " + usuario })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(tercero.GetProperty("prueba").GetBoolean());
+
+        // Un correo distinto sí recibe su prueba.
+        var nueva = await AprobadaAsync(CorreoNuevo());
+        Assert.True((await (await nueva.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Cuatro " + usuario })).Content
+            .ReadFromJsonAsync<JsonElement>()).GetProperty("prueba").GetBoolean());
+    }
+
+    [Fact]
+    public async Task El_codigo_se_ve_solo_con_la_contrasena()
+    {
+        var correo = CorreoNuevo();
+        var c = await AprobadaAsync(correo);
+        var creado = await (await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre = "Ojo " + Guid.NewGuid().ToString("N")[..6] }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var codigo = creado.GetProperty("codigo").GetString();
+        var lic = creado.GetProperty("edificio").GetProperty("licencias")[0];
+        Assert.True(lic.GetProperty("codigoGuardado").GetBoolean());
+        var licId = lic.GetProperty("id").GetGuid();
+
+        // La lista nunca trae el código.
+        Assert.DoesNotContain(codigo!, await c.GetStringAsync("/api/cuenta/edificios"));
+
+        Assert.Contains("no es correcta", await ErrorAsync(await c.PostAsJsonAsync($"/api/cuenta/licencias/{licId}/ver-codigo", new { clave = "mala-1234" })));
+        var visto = await c.PostAsJsonAsync($"/api/cuenta/licencias/{licId}/ver-codigo", new { clave = Clave });
+        Assert.True(visto.IsSuccessStatusCode, await visto.Content.ReadAsStringAsync());
+        Assert.Equal(codigo, (await visto.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+
+        // Tras pedir uno nuevo, se ve el nuevo.
+        var nuevo = (await (await c.PostAsync($"/api/cuenta/licencias/{licId}/codigo", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString();
+        Assert.Equal(nuevo, (await (await c.PostAsJsonAsync($"/api/cuenta/licencias/{licId}/ver-codigo", new { clave = Clave }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+
+        // Otra cuenta no lo ve aunque ponga su propia contraseña.
+        var otra = await AprobadaAsync(CorreoNuevo());
+        Assert.Contains("no es de tu cuenta", await ErrorAsync(await otra.PostAsJsonAsync($"/api/cuenta/licencias/{licId}/ver-codigo", new { clave = Clave })));
+
+        // STAT también lo ve con la contraseña del operador.
+        var op = await f.OperadorAsync();
+        Assert.Contains("no es correcta", await ErrorAsync(await op.PostAsJsonAsync($"/api/licencias/{licId}/ver-codigo", new { clave = "mala-1234" })));
+        Assert.Equal(nuevo, (await (await op.PostAsJsonAsync($"/api/licencias/{licId}/ver-codigo", new { clave = ServidorFixture.ClaveAdmin }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("codigo").GetString());
+    }
+
+    [Theory]
+    [InlineData("Nombre.Apellido+trabajo@Gmail.com", "nombreapellido@gmail.com")]
+    [InlineData("nombre.apellido@googlemail.com", "nombreapellido@gmail.com")]
+    [InlineData("ana.ruiz+x@empresa.co", "ana.ruiz@empresa.co")]
+    public void Correo_de_prueba_normalizado(string correo, string esperado) =>
+        Assert.Equal(esperado, Cuentas.CuentasService.CorreoPrueba(correo));
+
     [Fact]
     public async Task Descarga_el_programa_solo_si_esta_en_el_servidor()
     {
