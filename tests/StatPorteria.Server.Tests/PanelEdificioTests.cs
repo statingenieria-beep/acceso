@@ -291,6 +291,74 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
     }
 
     [Fact]
+    public async Task Residente_crea_pase_con_su_enlace_y_la_porteria_lo_usa()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        var directorio = await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio");
+        var contactoId = directorio[0].GetProperty("contactos")[0].GetProperty("id").GetInt64();
+
+        var enlace = await (await c.PostAsync($"/api/edificio/contactos/{contactoId}/enlace", null)).Content.ReadFromJsonAsync<JsonElement>();
+        var url = enlace.GetProperty("url").GetString()!;
+        Assert.Contains("/residente/#", url);
+        Assert.StartsWith("https://wa.me/573001234567?text=", enlace.GetProperty("whatsapp").GetString());
+        var token = url[(url.IndexOf('#') + 1)..];
+
+        var r = f.Cliente();
+        r.DefaultRequestHeaders.Add("X-Residente", token);
+        var yo = await r.GetFromJsonAsync<JsonElement>("/api/residente/yo");
+        Assert.Equal("Luisa Gómez", yo.GetProperty("nombre").GetString());
+        Assert.Equal("Torre 1 - 101", yo.GetProperty("destino").GetString());
+
+        var hoy = PasesService.HoyColombia();
+        var creado = await r.PostAsJsonAsync("/api/residente/pases", new
+        {
+            nombres = "Pedro", apellidos = "Pérez", documento = "79.555.444", placa = "kjh-321", desde = hoy.ToString("yyyy-MM-dd"), hasta = hoy.ToString("yyyy-MM-dd"),
+        });
+        Assert.True(creado.IsSuccessStatusCode, await creado.Content.ReadAsStringAsync());
+        var pase = await creado.Content.ReadFromJsonAsync<JsonElement>();
+        var codigo = pase.GetProperty("codigo").GetString()!;
+        Assert.Equal("Vigente", pase.GetProperty("estado").GetString());
+        Assert.EndsWith("5444", pase.GetProperty("cedula").GetString());
+
+        // El visitante abre su pase (sin sesión) y ve el código y el QR.
+        var ruta = pase.GetProperty("enlace").GetString()!.Replace("/pase/#", "");
+        var publico = await f.Cliente().GetFromJsonAsync<JsonElement>("/api/pase/" + ruta);
+        Assert.Equal(codigo, publico.GetProperty("codigo").GetString());
+        Assert.Equal("Luisa Gómez", publico.GetProperty("autorizadoPor").GetString());
+        Assert.Contains("<svg", await f.Cliente().GetStringAsync("/api/pase/" + ruta + "/qr.svg"));
+        Assert.Equal(HttpStatusCode.NotFound, (await f.Cliente().GetAsync("/api/pase/" + ruta[..^4] + "zzzz")).StatusCode);
+
+        // El PC recibe el pase al sincronizar y lo encuentra por el código, con la cédula completa.
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var enPc = new PasesService(_db).Buscar(codigo);
+        Assert.Equal("79555444", enPc.Documento);
+        Assert.Equal("KJH321", enPc.Placa);
+        new PasesService(_db).MarcarUso(enPc.Id);
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var lista = await r.GetFromJsonAsync<JsonElement>("/api/residente/pases");
+        Assert.Equal("Usado", lista[0].GetProperty("estado").GetString());
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/pases")).GetArrayLength());
+
+        // Lista de no autorizados: la administración y el residente (solo su apartamento).
+        var na = await c.PostAsJsonAsync("/api/edificio/no-autorizados", new { tipo = "cedula", valor = "80.123.456", motivo = "Exempleado" });
+        Assert.True(na.IsSuccessStatusCode, await na.Content.ReadAsStringAsync());
+        Assert.True((await r.PostAsJsonAsync("/api/residente/bloqueos", new { tipo = "placa", valor = "XYZ987", motivo = "Expareja" })).IsSuccessStatusCode);
+        Assert.Equal(1, (await r.GetFromJsonAsync<JsonElement>("/api/residente/bloqueos")).GetArrayLength());
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var alerta = new NoAutorizadosService(_db).RevisarIngreso("80123456", "XYZ-987", enPc.PlaceId, _adminLocal, "Portería", registrar: true);
+        Assert.Equal(2, alerta.Count);
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var vista = await c.GetFromJsonAsync<JsonElement>("/api/edificio/no-autorizados");
+        Assert.Equal(2, vista.GetProperty("lista").GetArrayLength());
+        Assert.Equal(2, vista.GetProperty("intentos").GetArrayLength());
+
+        // Un enlace nuevo reemplaza al anterior.
+        await c.PostAsync($"/api/edificio/contactos/{contactoId}/enlace", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await r.GetAsync("/api/residente/yo")).StatusCode);
+    }
+
+    [Fact]
     public async Task Copia_diaria_de_las_bases_de_los_edificios()
     {
         await PreparadoAsync();

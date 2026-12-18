@@ -14,7 +14,8 @@ namespace StatPorteria.Server.Nube;
 public sealed record SolicitudActivarCelular(string? Codigo, string? Nombre, PrimerAdministrador? Admin);
 public sealed record SolicitudSesionMovil(string? Usuario, string? Clave);
 public sealed record SolicitudIngreso(string? Documento, string? Nombres, string? Apellidos, long PlaceId, long? ContactId,
-    bool AutorizoVisitado, string? Autorizador, bool ConVehiculo, string? Placa, string? Foto, bool AceptoDatos = false);
+    bool AutorizoVisitado, string? Autorizador, bool ConVehiculo, string? Placa, string? Foto, bool AceptoDatos = false,
+    string? CodigoPase = null, bool Confirmado = false);
 public sealed record SolicitudRecibir(long PlaceId, long ContactId, string? Remitente, string? Descripcion, string? Guia);
 public sealed record SolicitudAviso(string? Canal);
 public sealed record SolicitudEntregar(string? Recibe);
@@ -180,10 +181,26 @@ public static class ApiMovil
         {
             var s = Actual(ctx);
             var r = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.ConsultarCedula(doc);
+            // Alerta de la lista de no autorizados del edificio (sin anotar aún: el intento se anota al registrar).
+            var alertas = new NoAutorizadosService(s.Base).Revisar(TipoBloqueo.Cedula, r.Documento, null, s.Usuario, s.Celular.Nombre, registrar: false);
             return Results.Ok(new
             {
                 r.Documento, r.Nombres, r.Apellidos,
                 dentro = r.IngresoActivo is { } v ? new { v.Id, v.Destino, v.Ingreso } : null,
+                alerta = alertas.Count > 0 ? NoAutorizadosService.TextoAlerta(alertas) : null,
+            });
+        });
+
+        // Pase de un visitante preautorizado por un residente: datos para llenar el ingreso.
+        g.MapGet("/pase", (string? codigo, HttpContext ctx) =>
+        {
+            var s = Actual(ctx);
+            var p = new PasesService(s.Base).Buscar(codigo);
+            return Results.Ok(new
+            {
+                p.Codigo, documento = p.Documento, nombres = p.Nombres, apellidos = p.Apellidos, placeId = p.PlaceId, contactId = p.ContactId,
+                placa = p.Placa, destino = p.Destino, visitado = p.Visitado, autorizadoPor = p.AutorizadoPor,
+                autorizacion = PasesService.TextoAutorizacion(p), desde = p.Desde, hasta = p.Hasta, variasVeces = p.VariasVeces,
             });
         });
 
@@ -198,11 +215,24 @@ public static class ApiMovil
                 if (foto.Length > FotoStore.MaxBytes) throw new ValidationException("La foto es muy grande.");
                 if (foto.Length < 3 || foto[0] != 0xFF || foto[1] != 0xD8) throw new ValidationException("La foto debe ser JPG.");
             }
+            // Pase preautorizado: se valida otra vez al registrar (pudo usarse o cancelarse mientras tanto).
+            var pases = new PasesService(s.Base);
+            var pase = string.IsNullOrWhiteSpace(n.CodigoPase) ? null : pases.Buscar(n.CodigoPase);
+            // Lista de no autorizados: alerta roja; el vigilante decide y queda anotado el intento.
+            if (!n.Confirmado)
+            {
+                var alertas = new NoAutorizadosService(s.Base).RevisarIngreso(n.Documento, n.ConVehiculo ? n.Placa : null, n.PlaceId, s.Usuario,
+                    s.Celular.Nombre, registrar: true);
+                if (alertas.Count > 0)
+                    return Results.Json(new { error = "Persona o vehículo NO AUTORIZADO", alerta = NoAutorizadosService.TextoAlerta(alertas) }, statusCode: 409);
+            }
             var v = new VisitasService(s.Base, s.Usuario) { Porteria = s.Celular.Nombre }.RegistrarIngreso(new NuevoIngreso
             {
                 Documento = n.Documento, Nombres = n.Nombres ?? "", Apellidos = n.Apellidos ?? "", PlaceId = n.PlaceId, ContactId = n.ContactId,
-                AutorizoVisitado = n.AutorizoVisitado, AceptoDatos = n.AceptoDatos, Autorizador = n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
+                AutorizoVisitado = pase is null && n.AutorizoVisitado, AceptoDatos = n.AceptoDatos,
+                Autorizador = pase is not null ? PasesService.TextoAutorizacion(pase) : n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
             });
+            if (pase is not null) pases.MarcarUso(pase.Id);
             return Results.Ok(new { v.Id, visitante = v.NombreCompleto, v.Destino });
         });
 

@@ -322,6 +322,75 @@ public sealed class BaseDeDatos
 
         // 12: métricas mensuales (paquetes entregados por mes) sin recorrer toda la tabla.
         "CREATE INDEX ix_parcels_delivered ON parcels(delivered_at) WHERE delivered_at IS NOT NULL;",
+
+        // 13: pases de visitantes preautorizados por un residente (código de 6 dígitos) y lista de personas o vehículos
+        // no autorizados (todo el edificio o solo un apartamento), con el registro de cada intento de ingreso.
+        """
+        CREATE TABLE preauths (
+            id             INTEGER PRIMARY KEY,
+            uid            TEXT,
+            code           TEXT NOT NULL,
+            place_id       INTEGER NOT NULL REFERENCES places(id),
+            contact_id     INTEGER REFERENCES contacts(id),
+            document       TEXT,
+            doc_mask       TEXT,
+            doc_enc        TEXT,
+            given_names    TEXT NOT NULL,
+            family_names   TEXT NOT NULL DEFAULT '',
+            plate          TEXT,
+            valid_from     TEXT NOT NULL,
+            valid_to       TEXT NOT NULL,
+            multi          INTEGER NOT NULL DEFAULT 0,
+            uses           INTEGER NOT NULL DEFAULT 0,
+            last_used_at   TEXT,
+            cancelled      INTEGER NOT NULL DEFAULT 0,
+            authorized_by  TEXT NOT NULL,
+            created_at     TEXT NOT NULL,
+            updated_at     TEXT NOT NULL
+        );
+        CREATE INDEX ix_preauths_code ON preauths(code);
+        CREATE INDEX ix_preauths_place ON preauths(place_id, valid_to);
+        CREATE UNIQUE INDEX ux_preauths_uid ON preauths(uid);
+        CREATE TRIGGER uid_preauths AFTER INSERT ON preauths WHEN NEW.uid IS NULL BEGIN UPDATE preauths SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_preauths_i AFTER INSERT ON preauths WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('preauths', NEW.uid); END;
+        CREATE TRIGGER rep_preauths_u AFTER UPDATE ON preauths WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('preauths', NEW.uid); END;
+        CREATE TRIGGER rep_preauths_d AFTER DELETE ON preauths WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('preauths', OLD.uid); END;
+        CREATE TABLE blocked (
+            id          INTEGER PRIMARY KEY,
+            uid         TEXT,
+            kind        INTEGER NOT NULL,          -- 1 cédula, 2 placa
+            value_key   TEXT NOT NULL,             -- huella de la cédula o placa normalizada
+            value_mask  TEXT NOT NULL,
+            doc_enc     TEXT,
+            full_name   TEXT,
+            reason      TEXT NOT NULL,
+            place_id    INTEGER REFERENCES places(id),  -- NULL = todo el edificio
+            added_by    TEXT NOT NULL,
+            active      INTEGER NOT NULL DEFAULT 1,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        );
+        CREATE INDEX ix_blocked_key ON blocked(value_key) WHERE active = 1;
+        CREATE UNIQUE INDEX ux_blocked_uid ON blocked(uid);
+        CREATE TRIGGER uid_blocked AFTER INSERT ON blocked WHEN NEW.uid IS NULL BEGIN UPDATE blocked SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_blocked_i AFTER INSERT ON blocked WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked', NEW.uid); END;
+        CREATE TRIGGER rep_blocked_u AFTER UPDATE ON blocked WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked', NEW.uid); END;
+        CREATE TRIGGER rep_blocked_d AFTER DELETE ON blocked WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked', OLD.uid); END;
+        CREATE TABLE blocked_hits (
+            id          INTEGER PRIMARY KEY,
+            uid         TEXT,
+            blocked_id  INTEGER NOT NULL REFERENCES blocked(id),
+            at          TEXT NOT NULL,
+            user_id     INTEGER REFERENCES users(id),
+            gate        TEXT
+        );
+        CREATE INDEX ix_blocked_hits_at ON blocked_hits(at);
+        CREATE UNIQUE INDEX ux_blocked_hits_uid ON blocked_hits(uid);
+        CREATE TRIGGER uid_blocked_hits AFTER INSERT ON blocked_hits WHEN NEW.uid IS NULL BEGIN UPDATE blocked_hits SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+        CREATE TRIGGER rep_blocked_hits_i AFTER INSERT ON blocked_hits WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked_hits', NEW.uid); END;
+        CREATE TRIGGER rep_blocked_hits_u AFTER UPDATE ON blocked_hits WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked_hits', NEW.uid); END;
+        CREATE TRIGGER rep_blocked_hits_d AFTER DELETE ON blocked_hits WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('blocked_hits', OLD.uid); END;
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

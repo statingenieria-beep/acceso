@@ -93,6 +93,8 @@ public sealed class ServidorTests(ServidorFixture f)
     [InlineData("/movil/")]
     [InlineData("/privacidad/")]
     [InlineData("/privacidad/aviso.html")]
+    [InlineData("/residente/")]
+    [InlineData("/pase/")]
     public async Task Las_paginas_piden_estilos_y_scripts_de_esta_version(string pagina)
     {
         // Así el navegador no se queda con archivos de una versión anterior después de actualizar el NAS.
