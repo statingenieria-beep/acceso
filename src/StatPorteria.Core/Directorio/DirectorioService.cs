@@ -192,6 +192,63 @@ public sealed class DirectorioService(BaseDeDatos db, Usuario usuario)
         tx.Commit();
     }
 
+    // ---------- Eliminar ----------
+
+    /// <summary>
+    /// Elimina el destino con sus contactos. Si ya tiene visitas o correspondencia registradas no se puede borrar sin
+    /// perder ese historial: se desactiva con sus contactos (deja de aparecer) y se conserva para los reportes.
+    /// Devuelve true si se borró del todo.
+    /// </summary>
+    public bool EliminarDestino(long placeId)
+    {
+        usuario.ExigirAdministrador();
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        var nombre = Scalar(c, tx, "SELECT label FROM places WHERE id = $id", ("$id", placeId)) as string
+            ?? throw new ValidationException("El destino ya no existe.");
+        var historial = Convert.ToInt64(Scalar(c, tx,
+            """
+            SELECT (SELECT count(*) FROM visits WHERE place_id = $id)
+                 + (SELECT count(*) FROM parcels WHERE place_id = $id)
+                 + (SELECT count(*) FROM visits v JOIN contacts x ON x.id = v.contact_id WHERE x.place_id = $id)
+                 + (SELECT count(*) FROM parcels e JOIN contacts x ON x.id = e.contact_id WHERE x.place_id = $id)
+            """, ("$id", placeId)));
+        var ahora = BaseDeDatos.Ahora();
+        if (historial == 0)
+        {
+            Exec(c, tx, "DELETE FROM contacts WHERE place_id = $id", ("$id", placeId));
+            Exec(c, tx, "DELETE FROM places WHERE id = $id", ("$id", placeId));
+        }
+        else
+        {
+            Exec(c, tx, "UPDATE contacts SET active = 0, updated_at = $now WHERE place_id = $id AND active = 1", ("$now", ahora), ("$id", placeId));
+            Exec(c, tx, "UPDATE places SET active = 0, updated_at = $now WHERE id = $id AND active = 1", ("$now", ahora), ("$id", placeId));
+        }
+        UsuariosService.Auditar(c, tx, usuario.Id, historial == 0 ? "Destino eliminado" : "Destino eliminado (se conserva su historial)", nombre);
+        tx.Commit();
+        return historial == 0;
+    }
+
+    /// <summary>Elimina el contacto; si ya tiene visitas, correspondencia o avisos, se desactiva y se conserva su historial.</summary>
+    public bool EliminarContacto(long contactId)
+    {
+        usuario.ExigirAdministrador();
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        var nombre = Scalar(c, tx, "SELECT full_name FROM contacts WHERE id = $id", ("$id", contactId)) as string
+            ?? throw new ValidationException("El contacto ya no existe.");
+        var historial = Convert.ToInt64(Scalar(c, tx,
+            """
+            SELECT (SELECT count(*) FROM visits WHERE contact_id = $id) + (SELECT count(*) FROM parcels WHERE contact_id = $id)
+                 + (SELECT count(*) FROM parcel_notices WHERE contact_id = $id)
+            """, ("$id", contactId)));
+        if (historial == 0) Exec(c, tx, "DELETE FROM contacts WHERE id = $id", ("$id", contactId));
+        else Exec(c, tx, "UPDATE contacts SET active = 0, updated_at = $now WHERE id = $id AND active = 1", ("$now", BaseDeDatos.Ahora()), ("$id", contactId));
+        UsuariosService.Auditar(c, tx, usuario.Id, historial == 0 ? "Contacto eliminado" : "Contacto eliminado (se conserva su historial)", nombre);
+        tx.Commit();
+        return historial == 0;
+    }
+
     // ---------- Acceso a datos ----------
 
     internal static List<Place> LeerDestinos(SqliteConnection c, string? where, params (string, object?)[] args) =>

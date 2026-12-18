@@ -1,4 +1,6 @@
 using StatPorteria.Core.Common;
+using StatPorteria.Core.Datos;
+using StatPorteria.Core.Respaldo;
 using StatPorteria.Core.Sincronizacion;
 using StatPorteria.Core.Usuarios;
 
@@ -13,6 +15,10 @@ internal sealed class ServidorPage : UserControl
     private readonly SincronizacionService _sync;
     private readonly Usuario _usuario;
     private readonly Func<Task> _sincronizarAhora;
+    private readonly BaseDeDatos _db;
+    private readonly Func<byte[]?> _clave;
+    private readonly Panel _tarjetaBorrar;
+    private readonly Label _datosDe = new() { AutoSize = true, ForeColor = Ui.Texto, MaximumSize = new Size(640, 0) };
 
     private readonly Label _estado = new() { AutoSize = true, Font = Ui.H2, Margin = new Padding(0, 0, 0, 6) };
     private readonly Label _detalle = new() { AutoSize = true, ForeColor = Ui.Texto, MaximumSize = new Size(640, 0) };
@@ -22,13 +28,15 @@ internal sealed class ServidorPage : UserControl
     private readonly Button _botonSync;
     private readonly Button _botonActivar;
 
-    private readonly TextBox _url = new() { Width = 420, Font = Ui.Grande, PlaceholderText = "http://192.168.1.50:8090" };
+    private readonly TextBox _url = new() { Width = 420, Font = Ui.Grande, PlaceholderText = "https://porteria.mystatapp.com" };
     private readonly TextBox _codigo = new() { Width = 420, Font = Ui.Grande, CharacterCasing = CharacterCasing.Upper, PlaceholderText = "XXXX-XXXX-XXXX-XXXX" };
     private readonly TextBox _puesto = new() { Width = 420, Font = Ui.Grande, Text = "Portería principal", MaxLength = 60 };
 
-    public ServidorPage(SincronizacionService sync, Usuario usuario, Func<Task> sincronizarAhora)
+    public ServidorPage(SincronizacionService sync, BaseDeDatos db, Usuario usuario, Func<Task> sincronizarAhora, Func<byte[]?> clave)
     {
         _sync = sync;
+        _db = db;
+        _clave = clave;
         _usuario = usuario;
         _sincronizarAhora = sincronizarAhora;
         BackColor = Ui.Fondo;
@@ -41,8 +49,9 @@ internal sealed class ServidorPage : UserControl
         layout.Controls.Add(new Label { Text = "Servidor y nube", Font = Ui.H1, ForeColor = Ui.Navy, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
         layout.Controls.Add(new Label
         {
-            Text = "Envía el directorio, las visitas y la correspondencia al servidor de STAT para verlos desde otro PC. " +
-                   "Si no hay internet, el programa sigue funcionando y envía todo después. Las fotos y las cédulas completas no salen de este PC.",
+            Text = "Comparte el directorio, los usuarios, las visitas y la correspondencia con las demás porterías del edificio " +
+                   "(otros PC y celulares) y con el panel web. Si no hay internet, el programa sigue funcionando y envía todo después. " +
+                   "Las cédulas y las fotos viajan por conexión segura y se guardan cifradas.",
             AutoSize = true, MaximumSize = new Size(700, 0), ForeColor = Ui.Gris, Margin = new Padding(0, 0, 0, 16),
         });
 
@@ -57,7 +66,7 @@ internal sealed class ServidorPage : UserControl
         _botonActivar.Margin = new Padding(0, 16, 0, 0);
         _tarjetaActivar = Ui.Seccion(680,
             Ui.Paso(1, "Dirección del servidor"),
-            Ui.Etiqueta("La que abres en el navegador para el panel de STAT (en la red local, la IP del NAS con el puerto 8090).", 0),
+            Ui.Etiqueta("Usa la dirección segura (https), por ejemplo https://porteria.mystatapp.com.", 0),
             _url,
             Espacio(),
             Ui.Paso(2, "Código de activación"),
@@ -70,6 +79,13 @@ internal sealed class ServidorPage : UserControl
             _botonActivar);
         layout.Controls.Add(_tarjetaActivar);
 
+        // Un PC que pasa a otro edificio empieza sin datos: nunca lleva el directorio ni los usuarios de un edificio a otro.
+        var borrar = Ui.Boton("Borrar los datos de este PC", (_, _) => BorrarDatos());
+        borrar.Margin = new Padding(0, 12, 0, 0);
+        _tarjetaBorrar = Ui.Seccion(680, new Label { Text = "¿Vas a usar este PC en otro edificio?", Font = Ui.H2, AutoSize = true }, _datosDe, borrar);
+        _tarjetaBorrar.Margin = new Padding(0, 16, 0, 0);
+        layout.Controls.Add(_tarjetaBorrar);
+
         Controls.Add(layout);
     }
 
@@ -80,6 +96,11 @@ internal sealed class ServidorPage : UserControl
         var e = _sync.ObtenerEstado();
         _tarjetaActivar.Visible = !e.Activado;
         _tarjetaEstado.Visible = e.Activado;
+        var anterior = e.Activado ? null : _sync.EdificioDeLosDatos();
+        _tarjetaBorrar.Visible = anterior is not null;
+        if (anterior is { } a)
+            _datosDe.Text = $"Este PC tiene los datos del edificio «{a.Nombre}». Puedes activarlo de nuevo en ese mismo edificio. " +
+                            "Para usarlo en otro, primero borra sus datos: se guarda una copia de seguridad y el programa vuelve a empezar desde cero.";
         if (!e.Activado) return;
 
         var l = e.Licencia;
@@ -121,6 +142,10 @@ internal sealed class ServidorPage : UserControl
             Refrescar();
             await _sincronizarAhora();
         }
+        catch (OtroEdificioException)
+        {
+            await CambiarDeEdificio();
+        }
         catch (ValidationException ex)
         {
             MessageBox.Show(this, ex.Message, "No se pudo activar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -137,6 +162,55 @@ internal sealed class ServidorPage : UserControl
         }
     }
 
+    /// <summary>
+    /// El código es de otro edificio: este PC empieza de cero con los datos de ese edificio, que se descargan del servidor.
+    /// Los datos del edificio anterior quedan en una copia de seguridad y nunca se suben al nuevo.
+    /// </summary>
+    private async Task CambiarDeEdificio()
+    {
+        if (_sync.EdificioDeLosDatos() is not { } a) return;
+        if (!Ui.Confirm(this, $"Este PC tiene los datos del edificio «{a.Nombre}» y el código es de otro edificio.\n\n" +
+                              "Para no mezclarlos, se guarda una copia de seguridad, se borran de este PC los datos de «" + a.Nombre + "» " +
+                              "(siguen en el servidor) y se descargan del servidor los datos del nuevo edificio: directorio, usuarios y registros.\n\n" +
+                              "Al terminar, el programa se reinicia y se entra con los usuarios del nuevo edificio.\n\n¿Continuar?",
+                "Cambiar este PC de edificio")) return;
+        if (CopiarYBorrar() is not { } copia) return;
+        try
+        {
+            var datos = await _sync.ActivarAsync(_usuario, _url.Text, _codigo.Text, _puesto.Text, ServidorHttp.Para);
+            await _sincronizarAhora();
+            var error = _sync.ObtenerEstado().UltimoError;
+            MessageBox.Show(this, $"Listo. Este PC quedó activado para {datos.Edificio} como \"{datos.Puesto}\".\n\n" +
+                                  (error is null ? "Se descargaron los datos del edificio. " : $"Aún no se pudieron descargar los datos ({error}); se descargarán al volver la conexión. ") +
+                                  $"La copia del edificio anterior quedó en:\n{copia}\n\nEl programa se reinicia.",
+                "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (ValidationException ex)
+        {
+            MessageBox.Show(this, $"Los datos anteriores se borraron (la copia quedó en {copia}), pero no se pudo activar: {ex.Message}\n\n" +
+                                  "El programa se reinicia; vuelve a activarlo en Servidor y nube.", "Portería STAT", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        Application.Restart();
+        Environment.Exit(0);
+    }
+
+    /// <summary>Guarda la copia de seguridad y borra los datos de este PC. Devuelve la ruta de la copia, o null si no se pudo.</summary>
+    private string? CopiarYBorrar()
+    {
+        if (_clave() is not { } clave)
+        {
+            MessageBox.Show(this, "No se pudo leer la clave de este PC para guardar la copia de seguridad. No se borró nada.", "Portería STAT",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+        string? copia = null;
+        return Ui.Try(this, () =>
+        {
+            copia = new Respaldos(_db, _usuario).CopiaAntesDeBorrar(clave);
+            _sync.BorrarDatosLocales(_usuario);
+        }) ? copia : null;
+    }
+
     private async Task Sincronizar()
     {
         _botonSync.Enabled = false;
@@ -150,8 +224,24 @@ internal sealed class ServidorPage : UserControl
 
     private void Desvincular()
     {
-        if (!Ui.Confirm(this, "¿Desvincular este PC del servidor? Los datos de este PC no se borran, pero dejarán de enviarse " +
+        if (!Ui.Confirm(this, "¿Desvincular este PC del servidor? Los datos de este PC no se borran, pero dejarán de compartirse " +
                               "hasta que lo actives de nuevo con un código. Pide a STAT liberar el puesto en el panel.", "Desvincular")) return;
         if (Ui.Try(this, () => _sync.Desvincular(_usuario))) Refrescar();
+    }
+
+    private void BorrarDatos()
+    {
+        if (_sync.EdificioDeLosDatos() is not { } a) return;
+        var pendientes = new Replicacion(_db).Pendientes(0);
+        if (!Ui.Confirm(this, $"Se borrarán de este PC el directorio, los usuarios, las visitas, la correspondencia y las fotos de «{a.Nombre}». " +
+                              "Los datos del edificio siguen en el servidor." +
+                              (pendientes > 0 ? $"\n\nOjo: hay {pendientes} cambio(s) que no alcanzaron a enviarse; solo quedarán en la copia." : "") +
+                              "\n\nAntes se guarda una copia de seguridad en este PC. Después el programa se reinicia y pide crear el primer administrador.\n\n¿Continuar?",
+                "Borrar los datos de este PC")) return;
+        if (CopiarYBorrar() is not { } copia) return;
+        MessageBox.Show(this, $"Listo. La copia quedó en:\n{copia}\n\nEl programa se reinicia para empezar desde cero.", "Portería STAT",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Application.Restart();
+        Environment.Exit(0);
     }
 }

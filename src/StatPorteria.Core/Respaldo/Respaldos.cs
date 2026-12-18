@@ -65,6 +65,16 @@ public sealed class Respaldos(BaseDeDatos db, Usuario usuario)
         return destino;
     }
 
+    /// <summary>Copia completa (cifrada con la clave de este PC) antes de borrar los datos para usarlo en otro edificio.</summary>
+    public string CopiaAntesDeBorrar(byte[] claveLocal, DateTime? ahora = null)
+    {
+        usuario.ExigirAdministrador();
+        Directory.CreateDirectory(CarpetaAutomaticas);
+        var destino = Path.Combine(CarpetaAutomaticas, $"antes-de-borrar-{(ahora ?? DateTime.Now):yyyyMMdd-HHmmss}{Extension}");
+        Crear(destino, zip => ArchivoCifrado.CifrarConClave(zip, Temp(destino), claveLocal));
+        return destino;
+    }
+
     public IReadOnlyList<CopiaAutomatica> ListarAutomaticas()
     {
         if (!Directory.Exists(CarpetaAutomaticas)) return [];

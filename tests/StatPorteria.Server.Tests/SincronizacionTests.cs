@@ -73,6 +73,72 @@ public sealed class SincronizacionTests(ServidorFixture f) : IDisposable
     }
 
     [Fact]
+    public async Task Un_PC_no_pasa_los_datos_de_un_edificio_a_otro()
+    {
+        var (op, edificioA, licenciaA) = await EdificioAsync();
+        var (_, edificioB, licenciaB) = await EdificioAsync();
+        var (db, admin) = Porteria();
+        var sync = new SincronizacionService(db);
+        await sync.ActivarAsync(admin, "http://localhost", licenciaA.Codigo, "Portería A", _ => Remoto());
+        Assert.Null((await sync.SincronizarAsync(Remoto())).Error);
+        Assert.Equal(edificioA, sync.EdificioDeLosDatos()!.Value.Id);
+
+        // Desvinculado, conserva los datos de A: el código de B se rechaza sin gastar un puesto de B.
+        sync.Desvincular(admin);
+        var ex = await Assert.ThrowsAnyAsync<StatPorteria.Core.Common.ValidationException>(() =>
+            sync.ActivarAsync(admin, "http://localhost", licenciaB.Codigo, "Portería B", _ => Remoto()));
+        Assert.Contains("otro edificio", ex.Message);
+        Assert.Equal(0, (await op.GetFromJsonAsync<JsonElement>($"/api/licencias/{licenciaB.Licencia.Id}/puestos")).GetArrayLength());
+        Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => sync.BorrarDatosLocales(new Usuario(admin.Id, "x", "x", Rol.Vigilante)));
+
+        Assert.IsType<OtroEdificioException>(ex);
+
+        // B ya tiene su propio PC con directorio y usuario.
+        var dbB = new BaseDeDatos(Path.Combine(_dir, "b", "porteria.db"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        var adminB = new UsuariosService(dbB) { Iteraciones = 10_000 }.CrearPrimerAdministrador("adminb", "Admin B", "Clave-Admin-2");
+        new DirectorioService(dbB, adminB).GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "B-501" });
+        var syncB = new SincronizacionService(dbB);
+        await syncB.ActivarAsync(adminB, "http://localhost", licenciaB.Codigo, "Portería B1", _ => Remoto());
+        Assert.Null((await syncB.SincronizarAsync(Remoto())).Error);
+
+        // Al cambiar de edificio empieza de cero y baja los datos de B desde el servidor: nada de A pasa a B.
+        sync.BorrarDatosLocales(admin);
+        Assert.Null(sync.EdificioDeLosDatos());
+        await sync.ActivarAsync(admin, "http://localhost", licenciaB.Codigo, "Portería B2", _ => Remoto());
+        Assert.Null((await sync.SincronizarAsync(Remoto())).Error);
+        Assert.Equal(["B-501"], new DirectorioService(db, adminB).ListarDestinos().Select(p => p.Label));
+        var enPc = new UsuariosService(db).IniciarSesion("adminb", "Clave-Admin-2");
+        Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => new UsuariosService(db).IniciarSesion("admin", "Clave-Admin-1"));
+        Assert.DoesNotContain(new DirectorioService(dbB, adminB).ListarDestinos(), p => p.Label == "101");
+        Assert.True(enPc.Id > 0);
+    }
+
+    [Fact]
+    public async Task Un_PC_con_los_datos_borrados_empieza_de_cero_en_otro_edificio()
+    {
+        var (op, _, licenciaA) = await EdificioAsync();
+        var (_, edificioB, licenciaB) = await EdificioAsync();
+        var (db, admin) = Porteria();
+        var sync = new SincronizacionService(db);
+        await sync.ActivarAsync(admin, "http://localhost", licenciaA.Codigo, "Portería A", _ => Remoto());
+        Assert.Null((await sync.SincronizarAsync(Remoto())).Error);
+        sync.Desvincular(admin);
+
+        // Con los datos borrados empieza de cero: en B no aparece nada de A.
+        sync.BorrarDatosLocales(admin);
+        Assert.Null(sync.EdificioDeLosDatos());
+        var usuarios = new UsuariosService(db) { Iteraciones = 10_000 };
+        Assert.False(usuarios.HayUsuarios());
+        var nuevo = usuarios.CrearPrimerAdministrador("adminb", "Admin B", "Clave-Admin-2");
+        await sync.ActivarAsync(nuevo, "http://localhost", licenciaB.Codigo, "Portería B", _ => Remoto());
+        Assert.Null((await sync.SincronizarAsync(Remoto())).Error);
+        Assert.Empty(new DirectorioService(db, nuevo).ListarDestinos());
+        var resumen = await op.GetFromJsonAsync<Dictionary<string, long>>($"/api/edificios/{edificioB}/datos");
+        Assert.False(resumen!.ContainsKey("places"));
+        Assert.Equal(1, resumen["users"]);
+    }
+
+    [Fact]
     public async Task Licencia_suspendida_o_puesto_desactivado_detienen_el_envio()
     {
         var (op, _, licencia) = await EdificioAsync();

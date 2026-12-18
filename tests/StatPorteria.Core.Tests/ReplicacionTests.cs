@@ -194,6 +194,28 @@ public class ReplicacionTests : IDisposable
         Assert.Equal("Ana", correo.Listar(new FiltroEnvios()).Single().EntregadoA);
     }
 
+    [Fact]
+    public void Eliminar_borra_en_todas_las_porterias_y_lo_que_tiene_historial_se_oculta()
+    {
+        var (apto, ana) = Directorio(_pc1);
+        var dir1 = new DirectorioService(_pc1.Db, _pc1.Admin);
+        var otro = dir1.GuardarDestino(new Place { Kind = PlaceKind.Oficina, Label = "201" });
+        new VisitasService(_pc1.Db, _pc1.Vigilante).RegistrarIngreso(Ingreso(apto, ana));
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+        Assert.Equal(2, new DirectorioService(_pc2.Db, _pc2.Admin).ListarDestinos().Count);
+
+        Assert.True(dir1.EliminarDestino(otro.Id));
+        Assert.False(dir1.EliminarDestino(apto.Id)); // tiene una visita: se oculta
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+
+        var dir2 = new DirectorioService(_pc2.Db, _pc2.Admin);
+        Assert.Empty(dir2.ListarDestinos());
+        Assert.Single(dir2.ListarDestinos(incluirDesactivados: true)); // el apartamento con historial
+        Assert.Single(new VisitasService(_pc2.Db, _pc2.Admin).Listar(new FiltroVisitas()));
+    }
+
     private static List<string> Uids(BaseDeDatos db)
     {
         using var c = db.Abrir();

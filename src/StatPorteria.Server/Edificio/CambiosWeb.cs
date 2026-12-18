@@ -56,6 +56,18 @@ public sealed class CambiosWeb(BaseServidor db)
         return await EncolarAsync(a, "contacto.desactivar", new { id }, $"Desactivar {nombre}", ct);
     }
 
+    public async Task<long> EliminarDestinoAsync(AdminEdificio a, long id, CancellationToken ct = default)
+    {
+        var nombre = await ExigirAsync(a, "places", id, ct);
+        return await EncolarAsync(a, "destino.eliminar", new { id }, $"Eliminar {nombre}", ct);
+    }
+
+    public async Task<long> EliminarContactoAsync(AdminEdificio a, long id, CancellationToken ct = default)
+    {
+        var nombre = await ExigirAsync(a, "contacts", id, ct);
+        return await EncolarAsync(a, "contacto.eliminar", new { id }, $"Eliminar {nombre}", ct);
+    }
+
     /// <summary>Últimos cambios pedidos desde la web para este puesto, con su estado.</summary>
     public async Task<IReadOnlyList<CambioWeb>> RecientesAsync(AdminEdificio a, CancellationToken ct = default)
     {

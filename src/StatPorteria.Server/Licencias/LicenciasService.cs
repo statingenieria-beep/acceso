@@ -2,6 +2,7 @@ using System.Text.Json;
 using Npgsql;
 using StatPorteria.Core.Common;
 using StatPorteria.Core.Licencias;
+using StatPorteria.Core.Sincronizacion;
 using StatPorteria.Server.Datos;
 using StatPorteria.Server.Seguridad;
 
@@ -271,21 +272,24 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
         CancellationToken ct = default) => await ActivarPuestoAsync(codigo, nombrePuesto, "pc", ct);
 
     /// <summary>Activa un puesto del tipo dado: pc, celular o nube (la portería sin PC que guarda el servidor; no cuenta).</summary>
+    /// <param name="edificioDatos">Edificio al que pertenecen los datos del PC: un código de otro edificio se rechaza.</param>
     public async Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoAsync(string? codigo, string? nombrePuesto, string tipo,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Guid? edificioDatos = null)
     {
         if (tipo is not ("pc" or "celular" or "nube")) throw new ArgumentOutOfRangeException(nameof(tipo));
         var normal = Tokens.NormalizarCodigo(codigo);
         if (normal.Length != 16) throw new ValidationException("El código de activación no es válido.");
-        return await ActivarAsync("l.codigo_hash = $1", Tokens.Hash(normal), nombrePuesto, tipo, ct);
+        return await ActivarAsync("l.codigo_hash = $1", Tokens.Hash(normal), nombrePuesto, tipo, ct, edificioDatos);
     }
 
     /// <summary>Activa el puesto de la base central de una licencia (lo hace el servidor mismo; no necesita el código).</summary>
     public Task<(string Token, LicenciaFirmada Licencia)> ActivarPuestoNubeAsync(Guid licenciaId, string nombrePuesto, CancellationToken ct = default) =>
         ActivarAsync("l.id = $1", licenciaId, nombrePuesto, "nube", ct);
 
+    public const string OtroEdificio = SincronizacionService.MensajeOtroEdificio;
+
     private async Task<(string Token, LicenciaFirmada Licencia)> ActivarAsync(string donde, object valor, string? nombrePuesto, string tipo,
-        CancellationToken ct)
+        CancellationToken ct, Guid? edificioDatos = null)
     {
         const string Invalido = "El código de activación no es válido.";
         var nombre = Texto(nombrePuesto, "el nombre del puesto", 2, 60, true)!;
@@ -305,6 +309,7 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma)
             licenciaId = r.GetGuid(0); edificioId = r.GetGuid(1); puestos = r.GetInt32(2);
             vence = r.GetFieldValue<DateOnly>(3); estado = r.GetString(4); edificioActivo = r.GetBoolean(5);
         }
+        if (edificioDatos is { } e && e != edificioId) throw new ValidationException(OtroEdificio);
         if (estado != "activa" || !edificioActivo) throw new ValidationException("La licencia está suspendida. Comunícate con STAT.");
         if (vence < Hoy()) throw new ValidationException("La licencia está vencida. Comunícate con STAT para renovarla.");
         await using (var q = new NpgsqlCommand("SELECT count(*) FROM puestos WHERE licencia_id = $1 AND activo AND tipo <> 'nube'", c, tx))

@@ -60,7 +60,7 @@ internal sealed class MainForm : Form
             Agregar("", "Reportes y copias", reportes, reportes.Refrescar);
             var cuentas = new UsuariosPage(usuarios, usuario) { Dock = DockStyle.Fill };
             Agregar("", "Usuarios", cuentas, cuentas.Refrescar);
-            var servidor = new ServidorPage(_sync, usuario, SincronizarAhora) { Dock = DockStyle.Fill };
+            var servidor = new ServidorPage(_sync, db, usuario, SincronizarAhora, ObtenerClave) { Dock = DockStyle.Fill };
             Agregar("", "Servidor y nube", servidor, servidor.Refrescar);
         }
 

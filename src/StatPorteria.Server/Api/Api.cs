@@ -13,7 +13,10 @@ public sealed record SolicitudClave(string? Actual, string? Nueva);
 public sealed record SolicitudOperador(string? Usuario, string? Nombre, string? Clave);
 public sealed record SolicitudEdificio(string? Nombre, string? Nit, string? Contacto);
 public sealed record SolicitudLicencia(int Puestos, DateOnly Vence, string? Nota);
-public sealed record SolicitudActivacion(string? Codigo, string? Nombre);
+/// <param name="Edificio">Edificio al que pertenecen los datos que ya tiene el PC (si tiene).</param>
+public sealed record SolicitudAccess(string? Equipo, string? Aud);
+
+public sealed record SolicitudActivacion(string? Codigo, string? Nombre, Guid? Edificio = null);
 
 public static class Api
 {
@@ -102,6 +105,24 @@ public static class Api
             return Results.Ok(new { o.Usuario, o.Nombre });
         });
 
+        // Panel de STAT desde internet con Cloudflare Access. Se configura solo desde la red local.
+        panel.MapGet("/acceso-internet", async (CloudflareAccess access, HttpContext ctx, CancellationToken ct) =>
+        {
+            var cfg = await access.ConfigAsync(ct);
+            return Results.Ok(new { equipo = cfg?.Equipo, aud = cfg?.Aud, desdeInternet = AccesoInternet.DesdeInternet(ctx.Request) });
+        });
+        panel.MapPut("/acceso-internet", async (SolicitudAccess s, CloudflareAccess access, HttpContext ctx, CancellationToken ct) =>
+        {
+            if (AccesoInternet.DesdeInternet(ctx.Request))
+                return Results.Json(new { error = "Esto solo se cambia desde la red local." }, statusCode: StatusCodes.Status403Forbidden);
+            await access.GuardarAsync(s.Equipo, s.Aud, ct);
+            var bd = ctx.RequestServices.GetRequiredService<BaseServidor>();
+            await using (var c = await bd.AbrirAsync(ct))
+                await bd.AuditarAsync(c, null, Actual(ctx).Id, null,
+                    string.IsNullOrWhiteSpace(s.Equipo) ? "Panel desde internet desactivado" : "Panel desde internet configurado", s.Equipo, ct);
+            return Results.NoContent();
+        });
+
         panel.MapGet("/auditoria", async (BaseServidor db, CancellationToken ct) => Results.Ok(await db.AuditoriaAsync(300, ct)));
 
         // ---------- Edificios y licencias ----------
@@ -168,7 +189,7 @@ public static class Api
         // ---------- Programa de portería (puestos) ----------
         app.MapPost("/api/puestos/activar", async (SolicitudActivacion s, LicenciasService l, CancellationToken ct) =>
         {
-            var (token, licencia) = await l.ActivarPuestoAsync(s.Codigo, s.Nombre, ct);
+            var (token, licencia) = await l.ActivarPuestoAsync(s.Codigo, s.Nombre, "pc", ct, s.Edificio);
             return Results.Ok(new { token, licencia });
         }).RequireRateLimiting("acceso");
 

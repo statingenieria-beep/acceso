@@ -51,3 +51,5 @@ a.boton { display: inline-block; margin-left: 8px; background: var(--azul, #0050
 #cta-edificios li .acciones { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .separado-arriba { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--linea); }
 #p-reportes a.boton { margin-left: 0; padding: 10px 16px; font-size: 15px; }
+.filas li .acciones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filas li.inactivo strong { color: var(--gris); }
