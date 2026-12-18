@@ -95,7 +95,7 @@ public static class ApiEdificio
         g.MapGet("/resumen", async (HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
         {
             var a = Actual(ctx);
-            var db = await pv.ObtenerAsync(a.PuestoId, ct);
+            var db = await DatosAsync(ctx, pv, ct);
             var visitas = new VisitasService(db, a.ComoUsuario);
             return Results.Ok(new
             {
@@ -105,11 +105,15 @@ public static class ApiEdificio
             });
         });
 
-        g.MapGet("/visitas", async (string? texto, bool? dentro, HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
+        g.MapGet("/visitas", async (string? texto, bool? dentro, string? cedula, string? placa, HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
         {
             var a = Actual(ctx);
-            var db = await pv.ObtenerAsync(a.PuestoId, ct);
-            var lista = new VisitasService(db, a.ComoUsuario).Listar(new FiltroVisitas { Texto = Corto(texto), SoloDentro = dentro == true, Limite = 500 });
+            var db = await DatosAsync(ctx, pv, ct);
+            var lista = new VisitasService(db, a.ComoUsuario).Listar(new FiltroVisitas
+            {
+                Texto = Corto(texto), SoloDentro = dentro == true, Limite = 500, Placa = Corto(placa),
+                Documento = string.IsNullOrWhiteSpace(cedula) ? null : Corto(cedula),
+            });
             return Results.Ok(lista.Select(v => new
             {
                 v.Id, visitante = v.NombreCompleto, cedula = v.DocumentoEnmascarado, v.Destino, v.Visitado, v.Autorizo, v.Placa,
@@ -121,7 +125,7 @@ public static class ApiEdificio
         g.MapGet("/correspondencia", async (string? texto, bool? pendientes, HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
         {
             var a = Actual(ctx);
-            var db = await pv.ObtenerAsync(a.PuestoId, ct);
+            var db = await DatosAsync(ctx, pv, ct);
             var lista = new CorrespondenciaService(db, a.ComoUsuario).Listar(new FiltroEnvios { Texto = Corto(texto), SoloPendientes = pendientes == true, Limite = 500 });
             return Results.Ok(lista.Select(e => new
             {
@@ -131,10 +135,13 @@ public static class ApiEdificio
             }));
         });
 
+        g.MapGet("/metricas", async (int? meses, HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
+            Results.Ok(Metricas.Mensuales(await DatosAsync(ctx, pv, ct), meses ?? 12)));
+
         g.MapGet("/directorio", async (HttpContext ctx, PorteriaVirtual pv, CancellationToken ct) =>
         {
             var a = Actual(ctx);
-            var db = await pv.ObtenerAsync(a.PuestoId, ct);
+            var db = await DatosAsync(ctx, pv, ct);
             var dir = new DirectorioService(db, a.ComoUsuario);
             var contactos = dir.ListarContactos().ToLookup(c => c.PlaceId);
             return Results.Ok(dir.ListarDestinos().Select(p => new
@@ -169,7 +176,7 @@ public static class ApiEdificio
         g.MapGet("/reporte", async (int anio, int mes, bool? pruebas, HttpContext ctx, PorteriaVirtual pv, BaseServidor bs, CancellationToken ct) =>
         {
             var a = Actual(ctx);
-            var db = await pv.ObtenerAsync(a.PuestoId, ct);
+            var db = await DatosAsync(ctx, pv, ct);
             var reporte = ReporteMensual.Generar(db, a.ComoUsuario, anio, mes, pruebas == true);
             var archivo = Path.Combine(Path.GetTempPath(), $"stat-reporte-{Guid.NewGuid():N}.xlsx");
             try
@@ -185,6 +192,19 @@ public static class ApiEdificio
                 try { File.Delete(archivo); } catch (IOException) { }
             }
         });
+    }
+
+    /// <summary>
+    /// Datos que ve el panel: con datos compartidos, la base central del edificio directamente (siempre al día y sin
+    /// rearmar copias); con un PC de versión anterior, la copia que ese PC envió.
+    /// </summary>
+    private static async Task<Core.Datos.BaseDeDatos> DatosAsync(HttpContext ctx, PorteriaVirtual pv, CancellationToken ct)
+    {
+        var a = Actual(ctx);
+        var nube = ctx.RequestServices.GetRequiredService<Nube.PorteriasNube>();
+        return await nube.PorteriaDePuestoAsync(a.PuestoId, ct) is { } central
+            ? await nube.BaseAsync(central, ct)
+            : await pv.ObtenerAsync(a.PuestoId, ct);
     }
 
     private static async Task<IResult> Aplicar(Nube.PorteriasNube nube, HttpContext ctx, long id)

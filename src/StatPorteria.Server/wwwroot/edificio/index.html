@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Portería STAT · Mi edificio</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/estilos.css?v=2.3.0">
-<link rel="stylesheet" href="edificio.css?v=2.3.0">
-<script src="edificio.js?v=2.3.0" defer></script>
-<script src="cuenta.js?v=2.3.0" defer></script>
+<link rel="stylesheet" href="/estilos.css?v=2.4.0">
+<link rel="stylesheet" href="edificio.css?v=2.4.0">
+<script src="edificio.js?v=2.4.0" defer></script>
+<script src="cuenta.js?v=2.4.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -120,13 +120,16 @@
       <button data-p="correspondencia">Correspondencia</button>
       <button data-p="directorio">Directorio</button>
       <button data-p="usuarios">Usuarios</button>
+      <button data-p="metricas">Métricas</button>
       <button data-p="reportes">Reporte y programa</button>
     </nav>
     <p class="error" id="error-general" role="alert"></p>
 
     <div id="p-visitas" class="tarjeta">
       <div class="filtros">
-        <input id="v-texto" type="search" placeholder="Buscar por nombre, destino o placa" maxlength="100">
+        <input id="v-texto" type="search" placeholder="Buscar por nombre o destino" maxlength="100">
+        <input id="v-cedula" type="search" inputmode="numeric" placeholder="Cédula" maxlength="20" class="corto" aria-label="Buscar por cédula">
+        <input id="v-placa" type="search" placeholder="Placa" maxlength="10" class="corto" aria-label="Buscar por placa" autocapitalize="characters">
         <label class="check"><input id="v-dentro" type="checkbox"> Solo dentro ahora</label>
         <span id="v-conteo" class="gris"></span>
       </div>
@@ -164,6 +167,18 @@
       </div>
       <p class="gris peq">El vigilante registra visitas y correspondencia; no edita el directorio ni descarga reportes. Al crear un usuario o restablecer su contraseña, la persona la cambia la primera vez que entra. Un usuario desactivado ya no puede entrar, pero su historial se conserva.</p>
       <ul id="u-lista" class="filas"></ul>
+    </div>
+
+    <div id="p-metricas" class="tarjeta" hidden>
+      <h2>Movimiento por mes</h2>
+      <p class="gris">Últimos 12 meses, sin registros de prueba.</p>
+      <div id="m-graficas" class="graficas"></div>
+      <div class="tabla-scroll">
+        <table class="tabla-metricas">
+          <thead><tr><th>Mes</th><th>Ingresos de personas</th><th>Con vehículo</th><th>Paquetes recibidos</th><th>Paquetes entregados</th></tr></thead>
+          <tbody id="m-tabla"></tbody>
+        </table>
+      </div>
     </div>
 
     <div id="p-reportes" class="tarjeta" hidden>

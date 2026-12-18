@@ -39,6 +39,8 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
     private readonly ConcurrentDictionary<Guid, BaseDeDatos> _bases = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _sync = new();
     private readonly SemaphoreSlim _creando = new(1, 1);
+    // Puesto → base central (no cambia mientras exista la licencia): evita una consulta en cada pantalla del panel web.
+    private readonly ConcurrentDictionary<Guid, Guid> _centralDePuesto = new();
 
     /// <summary>Iteraciones del hash de contraseñas en las porterías nuevas; las pruebas las bajan.</summary>
     public int Iteraciones { get; init; } = Contrasenas.Iteraciones;
@@ -265,6 +267,8 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
     public void Olvidar(Guid porteriaId)
     {
         _bases.TryRemove(porteriaId, out _);
+        foreach (var (puesto, central) in _centralDePuesto)
+            if (central == porteriaId) _centralDePuesto.TryRemove(puesto, out _);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { Directory.Delete(Path.Combine(_carpeta, porteriaId.ToString("N")), recursive: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -276,10 +280,61 @@ public sealed class PorteriasNube(BaseServidor db, LicenciasService licencias, S
     /// <summary>Base central cuyo puesto es este (la sesión web de un edificio con datos compartidos).</summary>
     public async Task<Guid?> PorteriaDePuestoAsync(Guid puestoId, CancellationToken ct = default)
     {
+        if (_centralDePuesto.TryGetValue(puestoId, out var conocida)) return conocida;
         await using var c = await db.AbrirAsync(ct);
         await using var q = new NpgsqlCommand("SELECT id FROM porterias_nube WHERE puesto_id = $1", c);
         q.Parameters.AddWithValue(puestoId);
-        return await q.ExecuteScalarAsync(ct) as Guid?;
+        var id = await q.ExecuteScalarAsync(ct) as Guid?;
+        if (id is { } central) _centralDePuesto[puestoId] = central;
+        return id;
+    }
+
+    // ---------- Copias de seguridad de las bases de los edificios ----------
+
+    /// <summary>Carpeta de las copias diarias (dentro del volumen de datos del servidor).</summary>
+    public string CarpetaCopias => Path.Combine(Path.GetDirectoryName(_carpeta)!, "copias-nube");
+
+    public const int DiasDeCopias = 30;
+
+    /// <summary>
+    /// Copia consistente de la base de cada edificio (VACUUM INTO, sin detener la sincronización) empaquetada en
+    /// copias-nube/nube-AAAAMMDD.tar.gz. Las cédulas siguen cifradas; la clave de cada base va en la copia de PostgreSQL.
+    /// Conserva los últimos 30 días. Devuelve la ruta del archivo.
+    /// </summary>
+    public async Task<string> CopiarBasesAsync(DateTime fecha, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(CarpetaCopias);
+        var temporal = Path.Combine(CarpetaCopias, $"tmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temporal);
+        var destino = Path.Combine(CarpetaCopias, $"nube-{fecha:yyyyMMdd}.tar.gz");
+        try
+        {
+            foreach (var id in await TodasAsync(ct))
+            {
+                var archivo = Path.Combine(temporal, $"{id:N}.db");
+                await ConBaseAsync(id, b =>
+                {
+                    using var c = b.Abrir();
+                    using var cmd = c.CreateCommand();
+                    cmd.CommandText = "VACUUM INTO $f";
+                    cmd.Parameters.AddWithValue("$f", archivo);
+                    cmd.ExecuteNonQuery();
+                    return 0;
+                }, ct);
+            }
+            var parcial = destino + ".parcial";
+            await using (var salida = File.Create(parcial))
+            await using (var gz = new System.IO.Compression.GZipStream(salida, System.IO.Compression.CompressionLevel.Optimal))
+                await System.Formats.Tar.TarFile.CreateFromDirectoryAsync(temporal, gz, includeBaseDirectory: false, ct);
+            File.Move(parcial, destino, overwrite: true);
+        }
+        finally
+        {
+            try { Directory.Delete(temporal, recursive: true); } catch (IOException) { }
+        }
+        foreach (var vieja in Directory.GetFiles(CarpetaCopias, "nube-*.tar.gz").OrderDescending().Skip(DiasDeCopias))
+            try { File.Delete(vieja); } catch (IOException) { }
+        return destino;
     }
 
     public async Task<Guid?> PorteriaDeLicenciaAsync(Guid licenciaId, CancellationToken ct = default)
@@ -424,8 +479,22 @@ public sealed class SincronizacionNube(PorteriasNube nube, ILogger<Sincronizacio
     {
         using var reloj = new PeriodicTimer(TimeSpan.FromSeconds(60));
         var vuelta = 0;
+        DateTime? ultimaCopia = null;
         while (await reloj.WaitForNextTickAsync(ct))
         {
+            // Una copia de seguridad diaria de los datos de todos los edificios (en la primera vuelta del día).
+            var hoy = DateTime.Today;
+            if (ultimaCopia != hoy)
+            {
+                ultimaCopia = hoy;
+                try
+                {
+                    if (!File.Exists(Path.Combine(nube.CarpetaCopias, $"nube-{hoy:yyyyMMdd}.tar.gz")))
+                        log.LogInformation("Copia de los edificios: {Archivo}", await nube.CopiarBasesAsync(hoy, ct));
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (Exception e) { log.LogWarning(e, "No se pudo hacer la copia de los edificios"); }
+            }
             try
             {
                 var compactar = vuelta++ % 60 == 0;

@@ -170,6 +170,13 @@ public sealed class VisitasService
             args.Add(("$doc", _db.Cifrador.Huella(doc)));
         }
 
+        var placa = new string(TextKeys.Clean(filtro.Placa).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+        if (placa.Length > 0)
+        {
+            where.Add("v.plate LIKE $placa ESCAPE '\\'");
+            args.Add(("$placa", "%" + EscapeLike(placa[..Math.Min(placa.Length, 10)]) + "%"));
+        }
+
         var words = TextKeys.Key(filtro.Texto).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         for (var i = 0; i < words.Length && i < 5; i++)
         {

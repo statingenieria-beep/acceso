@@ -60,6 +60,8 @@ public sealed record FiltroVisitas
 {
     public string? Texto { get; init; }
     public string? Documento { get; init; }
+    /// <summary>Placa completa o parte de ella (sin importar espacios, guiones ni mayúsculas).</summary>
+    public string? Placa { get; init; }
     public bool SoloDentro { get; init; }
     public int Limite { get; init; } = 300;
 }

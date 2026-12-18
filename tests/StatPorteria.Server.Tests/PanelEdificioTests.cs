@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -252,6 +253,60 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsync($"/api/edificio/usuarios/{id}/desactivar", null)).StatusCode);
         Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
         Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => usuarios.IniciarSesion(nuevo, "temporal9"));
+    }
+
+    [Fact]
+    public async Task Metricas_mensuales_y_busqueda_por_cedula_y_placa()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+
+        var metricas = await c.GetFromJsonAsync<JsonElement>("/api/edificio/metricas?meses=3");
+        Assert.Equal(3, metricas.GetArrayLength());
+        var mes = metricas[0];
+        Assert.Equal(DateTime.Now.Month, mes.GetProperty("mes").GetInt32());
+        Assert.Equal(1, mes.GetProperty("ingresos").GetInt32());
+        Assert.Equal(1, mes.GetProperty("ingresosConVehiculo").GetInt32());
+        Assert.Equal(1, mes.GetProperty("paquetesRecibidos").GetInt32());
+        Assert.Equal(0, mes.GetProperty("paquetesEntregados").GetInt32());
+
+        async Task<int> Contar(string q) => (await c.GetFromJsonAsync<JsonElement>("/api/edificio/visitas?" + q)).GetArrayLength();
+        Assert.Equal(1, await Contar("cedula=1020304050"));
+        Assert.Equal(1, await Contar("cedula=" + Uri.EscapeDataString("1.020.304.050")));
+        Assert.Equal(0, await Contar("cedula=99999999"));
+        Assert.Equal(1, await Contar("placa=abc-123"));
+        Assert.Equal(1, await Contar("placa=c12"));
+        Assert.Equal(0, await Contar("placa=XYZ999"));
+
+        // Lo que registra el PC se ve de inmediato en la web (lee la base del edificio, sin copias).
+        var contacto = new DirectorioService(_db, _adminLocal).ListarContactos().First();
+        new VisitasService(_db, _adminLocal).RegistrarIngreso(new NuevoIngreso
+        {
+            AceptoDatos = true, Documento = "52.111.222", Nombres = "Marta", Apellidos = "Lopez", PlaceId = contacto.PlaceId,
+            ContactId = contacto.Id, AutorizoVisitado = true,
+        });
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        Assert.Equal(1, await Contar("cedula=52111222"));
+        Assert.Equal(2, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/metricas"))[0].GetProperty("ingresos").GetInt32());
+    }
+
+    [Fact]
+    public async Task Copia_diaria_de_las_bases_de_los_edificios()
+    {
+        await PreparadoAsync();
+        var nube = f.Fabrica.Services.GetRequiredService<Nube.PorteriasNube>();
+        var archivo = await nube.CopiarBasesAsync(new DateTime(2001, 1, 1));
+        try
+        {
+            Assert.True(File.Exists(archivo));
+            await using var gz = new System.IO.Compression.GZipStream(File.OpenRead(archivo), System.IO.Compression.CompressionMode.Decompress);
+            using var tar = new System.Formats.Tar.TarReader(gz);
+            var nombres = new List<string>();
+            while (await tar.GetNextEntryAsync() is { } e) nombres.Add(e.Name);
+            Assert.NotEmpty(nombres);
+            Assert.All(nombres, n => Assert.EndsWith(".db", n));
+        }
+        finally { File.Delete(archivo); }
     }
 
     [Fact]

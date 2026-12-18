@@ -319,6 +319,9 @@ public sealed class BaseDeDatos
         DROP TRIGGER rep_users_u;
         CREATE TRIGGER rep_users_u AFTER UPDATE OF uid, username, full_name, role, pass_hash, must_change, active, deleted ON users WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('users', NEW.uid); END;
         """,
+
+        // 12: métricas mensuales (paquetes entregados por mes) sin recorrer toda la tabla.
+        "CREATE INDEX ix_parcels_delivered ON parcels(delivered_at) WHERE delivered_at IS NOT NULL;",
     ];
 
     public static int VersionEsquema => Migraciones.Length;

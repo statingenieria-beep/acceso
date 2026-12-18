@@ -56,7 +56,7 @@ Container Manager → **Proyecto → stat-porteria → Contenedor** → clic en 
 
 ## Copias de seguridad
 
-- El contenedor `copias` guarda cada día `copias/stat-AAAAMMDD.sql.gz` (conserva 30) y `copias/clave-maestra.txt`.
+- El contenedor `copias` guarda cada día `copias/stat-AAAAMMDD.sql.gz`, `copias/nube-AAAAMMDD.tar.gz` (datos de cada edificio) y `copias/clave-maestra.txt`; conserva 30 días.
 - Configura **Hyper Backup** para copiar la carpeta `docker/stat-porteria/copias` a un disco externo o a la nube.
   Sin una copia fuera del NAS, si el NAS falla se pierde todo.
 - `clave-maestra.txt` protege la firma de las licencias: trátala como una contraseña.

@@ -73,8 +73,9 @@ async function mostrarPanel() {
   $('quien').textContent = yo.nombre;
   $('nombre-edificio').textContent = yo.edificio;
   $('enlace-aviso').href = '/privacidad/aviso.html?edificio=' + encodeURIComponent(yo.edificio);
-  // Entró desde su cuenta de cliente: puede volver a ella.
-  $('ir-cuenta').hidden = !yo.desdeCuenta;
+  // "Mi cuenta" siempre visible: el dueño vuelve a sus edificios (y crea otros) aunque solo le quede uno o haya
+  // entrado con el usuario del programa. Sin sesión de cuenta, lleva al ingreso con el correo.
+  $('ir-cuenta').hidden = false;
   pintarYo(yo);
   await cargarAccesos();
   await cargarResumen();
@@ -166,7 +167,13 @@ $('form-login').addEventListener('submit', async (ev) => {
 $('ir-cuenta').addEventListener('click', async () => {
   try { await api('DELETE', '/sesion'); } catch { /* ya cerrada */ }
   $('ir-cuenta').hidden = true;
-  await mostrarCuentaSiHay();
+  try {
+    await mostrarCuenta();
+  } catch {
+    mostrarLogin();
+    $('l-usuario').value = '';
+    $('l-error').textContent = 'Para ver tus edificios o crear uno nuevo, entra con el correo y la contraseña de tu cuenta.';
+  }
 });
 
 $('salir').addEventListener('click', async () => {
@@ -185,7 +192,7 @@ async function cargarResumen() {
 }
 
 async function cargarVisitas() {
-  const q = new URLSearchParams({ texto: $('v-texto').value, dentro: $('v-dentro').checked });
+  const q = new URLSearchParams({ texto: $('v-texto').value, dentro: $('v-dentro').checked, cedula: $('v-cedula').value, placa: $('v-placa').value });
   const lista = await api('GET', '/visitas?' + q);
   const ul = $('v-lista');
   ul.replaceChildren();
@@ -455,7 +462,44 @@ $('u-nuevo').addEventListener('click', () => abrirUsuario());
 
 // ---------- Pestañas y filtros ----------
 
-const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, usuarios: cargarUsuarios, reportes: async () => {} };
+// ---------- Métricas ----------
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+async function cargarMetricas() {
+  const datos = (await api('GET', '/metricas?meses=12')).reverse(); // del más antiguo al actual
+  const series = [
+    ['ingresos', 'Ingresos de personas', 's1'], ['ingresosConVehiculo', 'Con vehículo', 's2'],
+    ['paquetesRecibidos', 'Paquetes recibidos', 's3'], ['paquetesEntregados', 'Paquetes entregados', 's4'],
+  ];
+  const graficas = $('m-graficas');
+  graficas.replaceChildren();
+  for (const [clave, titulo, color] of series) {
+    const max = Math.max(1, ...datos.map(d => d[clave]));
+    const caja = el('div', null, 'grafica');
+    const actual = datos[datos.length - 1][clave];
+    caja.append(el('div', titulo, 'gris'), el('strong', String(actual)), el('div', 'este mes', 'gris peq'));
+    const barras = el('div', null, 'barras');
+    for (const d of datos) {
+      const b = el('div', null, 'barra ' + color);
+      b.style.height = Math.max(2, Math.round(d[clave] / max * 100)) + '%';
+      b.title = `${MESES[d.mes - 1]} ${d.anio}: ${d[clave]}`;
+      barras.append(b);
+    }
+    caja.append(barras);
+    graficas.append(caja);
+  }
+  const tbody = $('m-tabla');
+  tbody.replaceChildren();
+  for (const d of [...datos].reverse()) {
+    const tr = el('tr');
+    tr.append(el('td', `${MESES[d.mes - 1]} ${d.anio}`), el('td', String(d.ingresos)), el('td', String(d.ingresosConVehiculo)),
+      el('td', String(d.paquetesRecibidos)), el('td', String(d.paquetesEntregados)));
+    tbody.append(tr);
+  }
+}
+
+const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, usuarios: cargarUsuarios, metricas: cargarMetricas, reportes: async () => {} };
 
 for (const b of document.querySelectorAll('.pestanas button')) {
   b.addEventListener('click', () => intentar(async () => {
@@ -471,6 +515,8 @@ function demorado(fn) {
 }
 $('v-texto').addEventListener('input', demorado(cargarVisitas));
 $('v-dentro').addEventListener('change', () => intentar(cargarVisitas));
+$('v-cedula').addEventListener('input', demorado(cargarVisitas));
+$('v-placa').addEventListener('input', demorado(cargarVisitas));
 $('e-texto').addEventListener('input', demorado(cargarCorrespondencia));
 $('e-pend').addEventListener('change', () => intentar(cargarCorrespondencia));
 $('d-texto').addEventListener('input', pintarDirectorio);
