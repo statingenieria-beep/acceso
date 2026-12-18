@@ -81,6 +81,20 @@ async function elegirEdificio(e) {
   await cargarLicencias();
 }
 
+$('d-eliminar').addEventListener('click', () => intentar(async () => {
+  const e = edificioActual;
+  if (!e) return;
+  const nombre = prompt(`Se eliminará «${e.nombre}» con todas sus licencias, sus porterías activadas y los datos que guarda el servidor ` +
+    '(visitas, correspondencia, directorio y usuarios). Los PC de portería dejarán de sincronizar. Esto no se puede deshacer.\n\n' +
+    'Para confirmar, escribe el nombre del edificio:');
+  if (nombre === null) return;
+  await api('POST', `/api/edificios/${e.id}/eliminar`, { nombre });
+  edificioActual = null;
+  $('con-edificio').hidden = true;
+  $('sin-edificio').hidden = false;
+  await cargarEdificios();
+}));
+
 function boton(texto, fn) {
   const b = el('button', texto, 'sec peq');
   b.addEventListener('click', () => intentar(fn));

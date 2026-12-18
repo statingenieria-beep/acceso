@@ -311,6 +311,14 @@ public sealed class BaseDeDatos
         CREATE TRIGGER rep_parcel_notices_d AFTER DELETE ON parcel_notices WHEN OLD.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('parcel_notices', OLD.uid); END;
         INSERT INTO rep_log(tbl, uid) SELECT 'parcel_notices', uid FROM parcel_notices ORDER BY id;
         """,
+
+        // 11: usuarios eliminados que tienen historial (registraron visitas o paquetes): no se borran para no perder
+        // quién hizo cada registro, pero quedan desactivados y fuera de la lista.
+        """
+        ALTER TABLE users ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
+        DROP TRIGGER rep_users_u;
+        CREATE TRIGGER rep_users_u AFTER UPDATE OF uid, username, full_name, role, pass_hash, must_change, active, deleted ON users WHEN NEW.uid IS NOT NULL BEGIN INSERT INTO rep_log(tbl, uid) VALUES ('users', NEW.uid); END;
+        """,
     ];
 
     public static int VersionEsquema => Migraciones.Length;

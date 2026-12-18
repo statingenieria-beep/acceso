@@ -217,6 +217,63 @@ public sealed class LicenciasService(BaseServidor db, FirmaLicencias firma, Cofr
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>
+    /// Elimina el edificio con todas sus licencias, puestos y datos en el servidor. Pide escribir el nombre exacto
+    /// para confirmar. La bitácora de STAT se conserva. Devuelve las licencias borradas (para soltar sus bases en la nube).
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> EliminarEdificioAsync(Operador actor, Guid edificioId, string? confirmacion,
+        CancellationToken ct = default)
+    {
+        string nombre;
+        var licenciasIds = new List<Guid>();
+        await using (var c = await db.AbrirAsync(ct))
+        {
+            await using (var q = new NpgsqlCommand("SELECT nombre FROM edificios WHERE id = $1", c))
+            {
+                q.Parameters.AddWithValue(edificioId);
+                nombre = await q.ExecuteScalarAsync(ct) as string ?? throw new ValidationException("El edificio ya no existe.");
+            }
+            if (!string.Equals(TextKeys.Clean(confirmacion), nombre, StringComparison.OrdinalIgnoreCase))
+                throw new ValidationException($"Para confirmar, escribe el nombre del edificio tal como aparece: {nombre}");
+            await using (var q = new NpgsqlCommand("SELECT id FROM licencias WHERE edificio_id = $1", c))
+            {
+                q.Parameters.AddWithValue(edificioId);
+                await using var r = await q.ExecuteReaderAsync(ct);
+                while (await r.ReadAsync(ct)) licenciasIds.Add(r.GetGuid(0));
+            }
+        }
+        foreach (var id in licenciasIds) await EliminarLicenciaAsync(actor, id, ct);
+
+        await using (var c = await db.AbrirAsync(ct))
+        await using (var tx = await c.BeginTransactionAsync(ct))
+        {
+            string[] pasos =
+            [
+                "DELETE FROM sesiones_edificio_accesos WHERE edificio_id = $1",
+                "DELETE FROM sesiones_edificio WHERE edificio_id = $1",
+                "DELETE FROM datos_edificio WHERE edificio_id = $1",
+                "DELETE FROM edificios WHERE id = $1",
+            ];
+            // La bitácora se conserva con el nombre del edificio en el detalle.
+            await using (var a = new NpgsqlCommand(
+                "UPDATE auditoria SET edificio_id = NULL, detalle = trim(coalesce(detalle, '') || ' [' || $2 || ']') WHERE edificio_id = $1", c, tx))
+            {
+                a.Parameters.AddWithValue(edificioId);
+                a.Parameters.AddWithValue(nombre);
+                await a.ExecuteNonQueryAsync(ct);
+            }
+            foreach (var sql in pasos)
+            {
+                await using var d = new NpgsqlCommand(sql, c, tx);
+                d.Parameters.AddWithValue(edificioId);
+                await d.ExecuteNonQueryAsync(ct);
+            }
+            await db.AuditarAsync(c, tx, actor.Id, null, "Edificio eliminado", nombre, ct);
+            await tx.CommitAsync(ct);
+        }
+        return licenciasIds;
+    }
+
     /// <summary>Genera un código nuevo (el anterior deja de servir). Los puestos ya activados siguen funcionando.</summary>
     public async Task<string> NuevoCodigoAsync(Operador actor, Guid licenciaId, CancellationToken ct = default)
     {

@@ -86,7 +86,7 @@ public sealed partial class UsuariosService(BaseDeDatos db)
     {
         actor.ExigirAdministrador();
         using var c = db.Abrir();
-        using var cmd = Sql.Command(c, null, Select + " ORDER BY active DESC, role, username");
+        using var cmd = Sql.Command(c, null, Select + " WHERE deleted = 0 ORDER BY active DESC, role, username");
         using var r = cmd.ExecuteReader();
         var list = new List<CuentaUsuario>();
         while (r.Read()) list.Add(LeerFila(r).Cuenta);
@@ -164,6 +164,44 @@ public sealed partial class UsuariosService(BaseDeDatos db)
             ("$now", BaseDeDatos.Ahora()), ("$id", id));
         Auditar(c, tx, actor.Id, "Usuario desactivado", fila.Cuenta.NombreUsuario);
         tx.Commit();
+    }
+
+    /// <summary>
+    /// Elimina el usuario. Si ya registró visitas, paquetes o avisos, se conserva para no perder quién hizo cada
+    /// registro, pero queda desactivado, fuera de la lista y su nombre de usuario queda libre. Devuelve true si se borró.
+    /// </summary>
+    public bool Eliminar(Usuario actor, long id)
+    {
+        actor.ExigirAdministrador();
+        if (id == actor.Id) throw new ValidationException("No puedes eliminar tu propio usuario.");
+        using var c = db.Abrir();
+        using var tx = c.BeginTransaction();
+        var fila = Leer(c, tx, id) ?? throw new ValidationException("El usuario ya no existe.");
+        if (fila.Cuenta.Rol == Rol.Administrador && fila.Cuenta.Activo) ExigirOtroAdministradorActivo(c, tx, id);
+        var nombre = fila.Cuenta.NombreUsuario;
+        var historial = Convert.ToInt64(Sql.Scalar(c, tx,
+            """
+            SELECT (SELECT count(*) FROM visits WHERE created_by = $id OR exited_by = $id)
+                 + (SELECT count(*) FROM parcels WHERE received_by = $id OR delivered_by = $id)
+                 + (SELECT count(*) FROM parcel_notices WHERE user_id = $id)
+            """, ("$id", id)));
+        if (historial == 0)
+        {
+            // La bitácora conserva el nombre en el detalle.
+            Sql.Exec(c, tx, "UPDATE audit_log SET detail = trim(coalesce(detail, '') || ' [' || $n || ']'), user_id = NULL WHERE user_id = $id",
+                ("$n", nombre), ("$id", id));
+            Sql.Exec(c, tx, "DELETE FROM users WHERE id = $id", ("$id", id));
+        }
+        else
+        {
+            var uid = Sql.Scalar(c, tx, "SELECT coalesce(uid, '') FROM users WHERE id = $id", ("$id", id)) as string ?? "";
+            Sql.Exec(c, tx,
+                "UPDATE users SET active = 0, deleted = 1, username = $u, updated_at = $now WHERE id = $id",
+                ("$u", $"{nombre}~{(uid.Length >= 6 ? uid[..6] : id.ToString())}"), ("$now", BaseDeDatos.Ahora()), ("$id", id));
+        }
+        Auditar(c, tx, actor.Id, historial == 0 ? "Usuario eliminado" : "Usuario eliminado (se conserva su historial)", nombre);
+        tx.Commit();
+        return historial == 0;
     }
 
     public void Reactivar(Usuario actor, long id)

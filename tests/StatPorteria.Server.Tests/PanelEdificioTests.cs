@@ -255,6 +255,61 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
     }
 
     [Fact]
+    public async Task El_administrador_elimina_usuarios_desde_la_web()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        async Task<long> CrearAsync(string usuario)
+        {
+            var r = await c.PostAsJsonAsync("/api/edificio/usuarios", new { usuario, nombre = "Vigilante Web", rol = "Vigilante", clave = "temporal9" });
+            Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+            return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        }
+        async Task<bool> EliminarAsync(long id)
+        {
+            var r = await c.PostAsync($"/api/edificio/usuarios/{id}/eliminar", null);
+            Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync());
+            return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("borrado").GetBoolean();
+        }
+        async Task<string[]> ListaAsync() => [.. (await c.GetFromJsonAsync<JsonElement>("/api/edificio/usuarios")).EnumerateArray()
+            .Select(u => u.GetProperty("usuario").GetString()!)];
+
+        var sinRegistros = "sin" + Guid.NewGuid().ToString("N")[..6];
+        var conRegistros = "con" + Guid.NewGuid().ToString("N")[..6];
+        var idSin = await CrearAsync(sinRegistros);
+        var idCon = await CrearAsync(conRegistros);
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+
+        // Los dos entran al PC (queda en la bitácora del PC); uno además recibe un paquete.
+        var usuarios = new UsuariosService(_db);
+        usuarios.IniciarSesion(sinRegistros, "temporal9");
+        var vig = usuarios.IniciarSesion(conRegistros, "temporal9");
+        var contacto = new DirectorioService(_db, _adminLocal).ListarContactos().First();
+        new CorrespondenciaService(_db, vig).Recibir(new NuevaCorrespondencia { PlaceId = contacto.PlaceId, ContactId = contacto.Id, Descripcion = "Sobre", Remitente = "Coordinadora" });
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+
+        // Sin registros se borra; con registros se conserva para el historial pero sale de la lista.
+        Assert.True(await EliminarAsync(idSin));
+        Assert.False(await EliminarAsync(idCon));
+        var lista = await ListaAsync();
+        Assert.DoesNotContain(sinRegistros, lista);
+        Assert.DoesNotContain(lista, u => u.StartsWith(conRegistros, StringComparison.Ordinal));
+
+        // En el PC ninguno de los dos puede entrar ni aparece en la lista.
+        var rs = await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()));
+        Assert.Null(rs.Error);
+        Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => usuarios.IniciarSesion(sinRegistros, "temporal9"));
+        Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => usuarios.IniciarSesion(conRegistros, "temporal9"));
+        Assert.DoesNotContain(usuarios.Listar(_adminLocal), u => u.NombreUsuario.StartsWith(sinRegistros, StringComparison.Ordinal)
+                                                               || u.NombreUsuario.StartsWith(conRegistros, StringComparison.Ordinal));
+
+        // El nombre de usuario queda libre; no se puede eliminar a sí mismo.
+        await CrearAsync(conRegistros);
+        var yo = (await c.GetFromJsonAsync<JsonElement>("/api/edificio/usuarios")).EnumerateArray().Single(u => u.GetProperty("yo").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync($"/api/edificio/usuarios/{yo.GetProperty("id").GetInt64()}/eliminar", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task El_dueno_de_la_cuenta_abre_su_edificio_sin_otra_clave()
     {
         async Task<(HttpClient Cliente, string Correo)> CuentaAprobadaAsync()

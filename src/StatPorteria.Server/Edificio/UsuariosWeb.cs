@@ -38,6 +38,9 @@ public static class UsuariosWeb
         g.MapPost("/usuarios/{id:long}/desactivar", async (long id, HttpContext ctx, PorteriasNube nube, CancellationToken ct) =>
             await ConUsuarios(ctx, nube, (u, a) => { u.Desactivar(a, id); return Results.NoContent(); }, ct));
 
+        g.MapPost("/usuarios/{id:long}/eliminar", async (long id, HttpContext ctx, PorteriasNube nube, CancellationToken ct) =>
+            await ConUsuarios(ctx, nube, (u, a) => Results.Ok(new { borrado = u.Eliminar(a, id) }), ct));
+
         g.MapPost("/usuarios/{id:long}/reactivar", async (long id, HttpContext ctx, PorteriasNube nube, CancellationToken ct) =>
             await ConUsuarios(ctx, nube, (u, a) => { u.Reactivar(a, id); return Results.NoContent(); }, ct));
     }

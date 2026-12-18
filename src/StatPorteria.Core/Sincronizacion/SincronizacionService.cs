@@ -56,6 +56,12 @@ public sealed class SincronizacionService(BaseDeDatos db)
 
     public bool Activado => Ajuste("token") is not null;
 
+    /// <summary>
+    /// false en la base central del servidor: ella ES los datos compartidos, solo envía su copia para el panel web.
+    /// (Si intentara compartir, volvería a anotar todos sus registros y se perderían los borrados que deben llegar a los PC.)
+    /// </summary>
+    public bool CompartirDatos { get; init; } = true;
+
     public EstadoSync ObtenerEstado()
     {
         using var c = db.Abrir();
@@ -201,7 +207,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
             if (token is null) return new ResultadoSync(0, 0, "Este PC no está activado en el servidor.");
 
             // Servidor con datos compartidos: todas las porterías del edificio trabajan sobre los mismos datos.
-            try
+            if (CompartirDatos) try
             {
                 var (subidos, recibidos) = await CompartirAsync(servidor, token, ct);
                 Guardar("ultima_sync", Reloj.GetUtcNow().UtcDateTime.ToString("O"));

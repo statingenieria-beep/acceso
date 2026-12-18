@@ -11,6 +11,7 @@ namespace StatPorteria.Server.Api;
 public sealed record SolicitudSesion(string? Usuario, string? Clave);
 public sealed record SolicitudClave(string? Actual, string? Nueva);
 public sealed record SolicitudConfirmarClave(string? Clave);
+public sealed record SolicitudEliminarEdificio(string? Nombre);
 public sealed record SolicitudOperador(string? Usuario, string? Nombre, string? Clave);
 public sealed record SolicitudEdificio(string? Nombre, string? Nit, string? Contacto);
 public sealed record SolicitudLicencia(int Puestos, DateOnly Vence, string? Nota);
@@ -134,6 +135,17 @@ public static class Api
 
         panel.MapPut("/edificios/{id:guid}", async (Guid id, SolicitudEdificio s, LicenciasService l, HttpContext ctx, CancellationToken ct) =>
             Results.Ok(await l.GuardarEdificioAsync(Actual(ctx), id, s.Nombre, s.Nit, s.Contacto, ct)));
+
+        panel.MapPost("/edificios/{id:guid}/eliminar", async (Guid id, SolicitudEliminarEdificio s, LicenciasService l, PorteriasNube nube,
+            HttpContext ctx, CancellationToken ct) =>
+        {
+            var porterias = new List<Guid>();
+            foreach (var lic in await l.ListarLicenciasAsync(id, ct))
+                if (await nube.PorteriaDeLicenciaAsync(lic.Id, ct) is { } p) porterias.Add(p);
+            await l.EliminarEdificioAsync(Actual(ctx), id, s.Nombre, ct);
+            foreach (var p in porterias) nube.Olvidar(p);
+            return Results.NoContent();
+        });
 
         panel.MapGet("/edificios/{id:guid}/licencias", async (Guid id, LicenciasService l, CancellationToken ct) =>
             Results.Ok(await l.ListarLicenciasAsync(id, ct)));
