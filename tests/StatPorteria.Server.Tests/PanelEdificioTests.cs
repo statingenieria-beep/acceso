@@ -353,8 +353,25 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         Assert.Equal(2, vista.GetProperty("lista").GetArrayLength());
         Assert.Equal(2, vista.GetProperty("intentos").GetArrayLength());
 
-        // Un enlace nuevo reemplaza al anterior.
-        await c.PostAsync($"/api/edificio/contactos/{contactoId}/enlace", null);
+        // Reenviarlo (web o PC del vigilante) da el mismo enlace, con la dirección pública aunque se pida desde la red local.
+        Assert.StartsWith("https://porteria.mystatapp.com/residente/#", url);
+        var otraVez = await (await c.PostAsync($"/api/edificio/contactos/{contactoId}/enlace", null)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(url, otraVez.GetProperty("url").GetString());
+        long localId;
+        using (var cn = _db.Abrir())
+        using (var cmd = cn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id FROM contacts WHERE full_name = 'Luisa Gómez'";
+            localId = (long)cmd.ExecuteScalar()!;
+        }
+        var desdePc = await _sync.EnlaceResidenteAsync(new ServidorHttp(f.Cliente()), localId);
+        Assert.Equal(url, desdePc.Url);
+        Assert.StartsWith("https://wa.me/573001234567?text=", desdePc.WhatsApp);
+        Assert.Equal(HttpStatusCode.OK, (await r.GetAsync("/api/residente/yo")).StatusCode);
+
+        // Solo la administración lo cambia: el anterior deja de servir.
+        var cambiado = await (await c.PostAsync($"/api/edificio/contactos/{contactoId}/enlace?nuevo=true", null)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(url, cambiado.GetProperty("url").GetString());
         Assert.Equal(HttpStatusCode.Unauthorized, (await r.GetAsync("/api/residente/yo")).StatusCode);
     }
 

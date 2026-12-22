@@ -173,6 +173,10 @@ public sealed class MovilTests(ServidorFixture f)
         var url = enlace.GetProperty("url").GetString()!;
         var res = f.Cliente();
         res.DefaultRequestHeaders.Add("X-Residente", url[(url.IndexOf('#') + 1)..]);
+        // La portería (celular) le reenvía el mismo enlace: el que el residente guardó sigue sirviendo.
+        var reenvio = await OkAsync(await cel.PostAsync($"/api/movil/p/contactos/{contactId}/enlace", null));
+        Assert.Equal(url, reenvio.GetProperty("url").GetString());
+        Assert.StartsWith("https://wa.me/573001112233?text=", reenvio.GetProperty("whatsapp").GetString());
         var pase = await OkAsync(await res.PostAsJsonAsync("/api/residente/pases", new { nombres = "Lina", apellidos = "Mora", documento = "1.111.222" }));
         var cod = pase.GetProperty("codigo").GetString();
 

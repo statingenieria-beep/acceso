@@ -121,6 +121,7 @@ app.MapApiEdificio();
 app.MapApiCuentas();
 app.MapApiMovil();
 app.MapApiResidente();
+StatPorteria.Server.Residente.ApiResidente.MapPuesto(app);
 app.MapApiActualizacion();
 
 app.Run();

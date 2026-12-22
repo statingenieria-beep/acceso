@@ -10,8 +10,8 @@
 <link rel="manifest" href="/movil/manifest.webmanifest">
 <link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/movil/icono-apple-180.png">
-<link rel="stylesheet" href="/movil/movil.css?v=2.5.1">
-<script src="/movil/movil.js?v=2.5.1" defer></script>
+<link rel="stylesheet" href="/movil/movil.css?v=2.6.0">
+<script src="/movil/movil.js?v=2.6.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -151,10 +151,27 @@
   <section id="v-mas" class="vista" hidden>
     <h1>Más opciones</h1>
     <p><strong id="m-nombre"></strong><br><span class="gris" id="m-rol"></span></p>
+    <button type="button" class="grande sec" data-ir="enlace">Enviar enlace de visitas</button>
     <button type="button" class="grande sec" id="m-usuarios" data-ir="usuarios" hidden>Usuarios</button>
     <button type="button" class="grande sec" id="m-clave">Cambiar mi contraseña</button>
     <button type="button" class="grande sec" id="m-salir">Cerrar sesión</button>
     <p class="sello">un producto de <img src="/marca/stat-color.png" alt="STAT S.A.S."></p>
+  </section>
+
+  <!-- Enlace de visitas del residente (lo reenvía la portería) -->
+  <section id="v-enlace" class="vista" hidden>
+    <h1>Enlace de visitas</h1>
+    <p class="gris peq">Si un residente perdió su enlace para autorizar visitas, envíaselo otra vez a su WhatsApp. Es el mismo enlace que ya tenía: no se cambia.</p>
+    <label>Buscar apartamento o persona<input id="e-filtro" autocomplete="off"></label>
+    <label>Apartamento u oficina<select id="e-destino"></select></label>
+    <label>Residente<select id="e-contacto"></select></label>
+    <button type="button" class="grande" id="e-enviar">Preparar mensaje</button>
+    <div id="e-listo" hidden>
+      <textarea id="e-mensaje" rows="6" readonly></textarea>
+      <a class="boton grande" id="e-whatsapp" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      <button type="button" class="grande sec" id="e-copiar">Copiar mensaje</button>
+    </div>
+    <button type="button" class="grande sec" data-ir="mas">Volver</button>
   </section>
 
   <!-- Usuarios (administrador) -->

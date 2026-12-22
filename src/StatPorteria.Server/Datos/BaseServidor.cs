@@ -232,6 +232,10 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
         );
         CREATE INDEX ix_enlaces_residente_contacto ON enlaces_residente(porteria_id, contacto_uid);
         """,
+        // 13: el enlace del residente se guarda cifrado para reenviarlo igual (la portería no lo cambia al reenviarlo).
+        """
+        ALTER TABLE enlaces_residente ADD COLUMN token_cifrado bytea;
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

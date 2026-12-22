@@ -54,13 +54,13 @@ async function intentar(fn, boton) {
 
 const cargadores = {
   inicio: cargarInicio, visitantes: cargarVisitantes, paquetes: cargarPaquetes, ingreso: prepararIngreso,
-  recibir: prepararRecibir, usuarios: cargarUsuarios, mas: async () => {},
+  recibir: prepararRecibir, usuarios: cargarUsuarios, enlace: prepararEnlace, mas: async () => {},
 };
 
 async function ir(nombre) {
   pantalla = nombre;
   for (const v of document.querySelectorAll('.vista')) v.hidden = v.id !== 'v-' + nombre;
-  const menu = { ingreso: 'visitantes', recibir: 'paquetes', usuarios: 'mas' }[nombre] || nombre;
+  const menu = { ingreso: 'visitantes', recibir: 'paquetes', usuarios: 'mas', enlace: 'mas' }[nombre] || nombre;
   for (const b of document.querySelectorAll('#menu button')) b.classList.toggle('activa', b.dataset.ir === menu);
   window.scrollTo(0, 0);
   error('');
@@ -417,6 +417,37 @@ $('f-ingreso').addEventListener('submit', (ev) => {
     $('vi-dentro').checked = true;
     await ir('visitantes');
   }, ev.submitter);
+});
+
+// ---------- Enlace de visitas del residente ----------
+
+async function prepararEnlace() {
+  await cargarDirectorio();
+  $('e-filtro').value = '';
+  $('e-listo').hidden = true;
+  llenarDestinos($('e-destino'), '');
+  llenarContactos($('e-contacto'), $('e-destino').value, false);
+}
+$('e-filtro').addEventListener('input', () => {
+  llenarDestinos($('e-destino'), $('e-filtro').value);
+  llenarContactos($('e-contacto'), $('e-destino').value, false);
+  $('e-listo').hidden = true;
+});
+$('e-destino').addEventListener('change', () => { llenarContactos($('e-contacto'), $('e-destino').value, false); $('e-listo').hidden = true; });
+$('e-contacto').addEventListener('change', () => { $('e-listo').hidden = true; });
+$('e-enviar').addEventListener('click', (ev) => intentar(async () => {
+  const id = $('e-contacto').value;
+  if (!id) throw new Error('Elige el residente.');
+  const r = await api('POST', `/p/contactos/${id}/enlace`);
+  $('e-mensaje').value = r.mensaje;
+  $('e-whatsapp').href = r.whatsapp || ('https://wa.me/?text=' + encodeURIComponent(r.mensaje));
+  $('e-whatsapp').textContent = r.whatsapp ? 'Enviar por WhatsApp' : 'Elegir chat de WhatsApp (sin número en el directorio)';
+  $('e-copiar').textContent = 'Copiar mensaje';
+  $('e-listo').hidden = false;
+}, ev.currentTarget));
+$('e-copiar').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('e-mensaje').value); $('e-copiar').textContent = 'Copiado'; }
+  catch { $('e-mensaje').select(); }
 });
 
 // ---------- Paquetes ----------
