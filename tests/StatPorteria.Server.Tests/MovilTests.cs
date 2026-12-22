@@ -152,6 +152,53 @@ public sealed class MovilTests(ServidorFixture f)
     }
 
     [Fact]
+    public async Task El_celular_usa_pases_y_alerta_no_autorizados()
+    {
+        var (_, _, codigo) = await LicenciaAsync(puestos: 2);
+        var cel = Celular();
+        await OkAsync(await cel.PostAsJsonAsync("/api/movil/activar",
+            new { codigo, nombre = "Celular 1", admin = new { usuario = _admin, nombre = "Ana Administradora", clave = ClaveAdmin } }));
+        await OkAsync(await cel.PostAsJsonAsync("/api/movil/sesion", new { usuario = _admin, clave = ClaveAdmin }));
+        await SincronizarNubeAsync();
+        var web = f.Cliente();
+        await OkAsync(await web.PostAsJsonAsync("/api/edificio/sesion", new { usuario = _admin, clave = ClaveAdmin }));
+        web.DefaultRequestHeaders.Add("X-Stat", "1");
+        await OkAsync(await web.PostAsJsonAsync("/api/edificio/destinos", new { tipo = 1, nombre = "302" }));
+        var placeId = (await web.GetFromJsonAsync<JsonElement>("/api/edificio/directorio"))[0].GetProperty("id").GetInt64();
+        await OkAsync(await web.PostAsJsonAsync("/api/edificio/contactos",
+            new { destinoId = placeId, tipo = 1, nombre = "Rosa Pérez", telefono = "3001112233", whatsapp = true, avisoCorreo = false }));
+        var contactId = (await web.GetFromJsonAsync<JsonElement>("/api/edificio/directorio"))[0].GetProperty("contactos")[0].GetProperty("id").GetInt64();
+
+        var enlace = await OkAsync(await web.PostAsync($"/api/edificio/contactos/{contactId}/enlace", null));
+        var url = enlace.GetProperty("url").GetString()!;
+        var res = f.Cliente();
+        res.DefaultRequestHeaders.Add("X-Residente", url[(url.IndexOf('#') + 1)..]);
+        var pase = await OkAsync(await res.PostAsJsonAsync("/api/residente/pases", new { nombres = "Lina", apellidos = "Mora", documento = "1.111.222" }));
+        var cod = pase.GetProperty("codigo").GetString();
+
+        var datos = await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/pase?codigo=" + cod);
+        Assert.Equal("1111222", datos.GetProperty("documento").GetString());
+        Assert.Equal(contactId, datos.GetProperty("contactId").GetInt64());
+        await OkAsync(await cel.PostAsJsonAsync("/api/movil/p/visitas", new
+        {
+            documento = "1111222", nombres = "Lina", apellidos = "Mora", placeId, contactId, autorizoVisitado = true, aceptoDatos = true, codigoPase = cod,
+        }));
+        Assert.Contains("ya se usó", await ErrorAsync(await cel.GetAsync("/api/movil/p/pase?codigo=" + cod)));
+
+        // No autorizado: alerta al consultar la cédula; al registrar responde 409 y con confirmación sí registra.
+        await OkAsync(await web.PostAsJsonAsync("/api/edificio/no-autorizados", new { tipo = "cedula", valor = "33.444.555", motivo = "Hurto" }));
+        var ced = await cel.GetFromJsonAsync<JsonElement>("/api/movil/p/cedula?doc=33444555");
+        Assert.Contains("Hurto", ced.GetProperty("alerta").GetString());
+        var ingreso = new { documento = "33444555", nombres = "Juan", apellidos = "Paz", placeId, contactId, autorizoVisitado = true, aceptoDatos = true, confirmado = false };
+        var r = await cel.PostAsJsonAsync("/api/movil/p/visitas", ingreso);
+        Assert.Equal(HttpStatusCode.Conflict, r.StatusCode);
+        Assert.Contains("Hurto", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("alerta").GetString());
+        await OkAsync(await cel.PostAsJsonAsync("/api/movil/p/visitas", ingreso with { confirmado = true }));
+        var intentos = (await web.GetFromJsonAsync<JsonElement>("/api/edificio/no-autorizados")).GetProperty("intentos");
+        Assert.Equal(1, intentos.GetArrayLength());
+    }
+
+    [Fact]
     public async Task Eliminar_licencia_borra_la_porteria_en_la_nube()
     {
         var (op, licencia, codigo) = await LicenciaAsync(puestos: 1);

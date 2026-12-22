@@ -10,8 +10,8 @@
 <link rel="manifest" href="/movil/manifest.webmanifest">
 <link rel="icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/movil/icono-apple-180.png">
-<link rel="stylesheet" href="/movil/movil.css?v=2.4.2">
-<script src="/movil/movil.js?v=2.4.2" defer></script>
+<link rel="stylesheet" href="/movil/movil.css?v=2.5.0">
+<script src="/movil/movil.js?v=2.5.0" defer></script>
 </head>
 <body>
 <header class="barra">
@@ -90,6 +90,12 @@
   <section id="v-ingreso" class="vista" hidden>
     <h1>Registrar ingreso</h1>
     <form id="f-ingreso">
+      <div class="pase-fila">
+        <label>¿Trae pase? Código<input id="n-pase" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="6 números"></label>
+        <button type="button" class="sec" id="n-pase-usar">Usar</button>
+        <button type="button" class="sec" id="n-pase-qr" aria-label="Escanear QR del pase">QR</button>
+      </div>
+      <p id="n-pase-info" class="ok peq" hidden></p>
       <label>Cédula (opcional)<input id="n-cedula" inputmode="numeric" maxlength="20" autocomplete="off"></label>
       <p id="n-cedula-info" class="gris peq" hidden></p>
       <label>Nombres<input id="n-nombres" required maxlength="60" autocomplete="off"></label>
@@ -111,6 +117,12 @@
       <button type="button" class="grande sec" data-ir="visitantes">Cancelar</button>
     </form>
   </section>
+
+  <dialog id="d-qr">
+    <p class="gris">Apunta la cámara al QR del pase.</p>
+    <video id="qr-video" playsinline muted></video>
+    <button type="button" class="grande sec" id="qr-cerrar">Cerrar</button>
+  </dialog>
 
   <!-- Paquetes -->
   <section id="v-paquetes" class="vista" hidden>

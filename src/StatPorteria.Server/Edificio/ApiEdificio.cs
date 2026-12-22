@@ -45,6 +45,7 @@ public static class ApiEdificio
             http.Items[Clave] = admin;
             return await next(ctx);
         });
+        Residente.ApiResidente.MapAdmin(g);
 
         g.MapDelete("/sesion", async (AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
         {

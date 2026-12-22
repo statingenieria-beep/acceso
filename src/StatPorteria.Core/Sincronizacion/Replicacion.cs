@@ -26,7 +26,7 @@ public sealed record CambioUid(string Tabla, string Anterior, string Nuevo);
 public sealed class Replicacion(BaseDeDatos db)
 {
     /// <summary>Orden en que se aplican (cada tabla puede referirse a las anteriores).</summary>
-    public static readonly string[] Orden = ["users", "places", "contacts", "visitors", "visits", "parcels", "parcel_notices"];
+    public static readonly string[] Orden = ["users", "places", "contacts", "visitors", "visits", "parcels", "parcel_notices", "preauths", "blocked", "blocked_hits"];
 
     public const int MaxFilas = 200;
     public const int MaxBytes = 2 * 1024 * 1024;
@@ -158,6 +158,26 @@ public sealed class Replicacion(BaseDeDatos db)
                 LEFT JOIN users u ON u.id = n.user_id
                 WHERE n.uid = $u
                 """, uid),
+            "preauths" => Uno(c,
+                """
+                SELECT x.code, p.uid AS place, ct.uid AS contact, x.doc_enc, x.given_names, x.family_names, x.plate, x.valid_from,
+                       x.valid_to, x.multi, x.uses, x.last_used_at, x.cancelled, x.authorized_by, x.created_at, x.updated_at
+                FROM preauths x JOIN places p ON p.id = x.place_id LEFT JOIN contacts ct ON ct.id = x.contact_id
+                WHERE x.uid = $u
+                """, uid),
+            "blocked" => Uno(c,
+                """
+                SELECT b.kind, CASE WHEN b.kind = 2 THEN b.value_key END AS plate, b.value_mask, b.doc_enc, b.full_name, b.reason,
+                       p.uid AS place, b.added_by, b.active, b.created_at, b.updated_at
+                FROM blocked b LEFT JOIN places p ON p.id = b.place_id
+                WHERE b.uid = $u
+                """, uid),
+            "blocked_hits" => Uno(c,
+                """
+                SELECT b.uid AS blocked, h.at, u.uid AS user, h.gate
+                FROM blocked_hits h JOIN blocked b ON b.id = h.blocked_id LEFT JOIN users u ON u.id = h.user_id
+                WHERE h.uid = $u
+                """, uid),
             _ => null,
         };
         if (d is null) return new FilaReplica(tabla, uid, null);
@@ -230,6 +250,9 @@ public sealed class Replicacion(BaseDeDatos db)
                         "visits" => Visita(c, tx, f.Uid, d, fotosNuevas),
                         "parcels" => Envio(c, tx, f.Uid, d),
                         "parcel_notices" => Aviso(c, tx, f.Uid, d),
+                        "preauths" => PaseRecibido(c, tx, f.Uid, d),
+                        "blocked" => Bloqueo(c, tx, f.Uid, d),
+                        "blocked_hits" => IntentoRecibido(c, tx, f.Uid, d),
                         _ => f.Uid,
                     };
                 }
@@ -304,7 +327,8 @@ public sealed class Replicacion(BaseDeDatos db)
             var sql = tabla switch
             {
                 "users" => "UPDATE users SET active = 0, deleted = 1 WHERE id = $id",
-                "places" or "contacts" => $"UPDATE {tabla} SET active = 0 WHERE id = $id",
+                "places" or "contacts" or "blocked" => $"UPDATE {tabla} SET active = 0 WHERE id = $id",
+                "preauths" => "UPDATE preauths SET cancelled = 1 WHERE id = $id",
                 _ => null,
             };
             if (sql is not null) Sql.Exec(c, tx, sql, ("$id", id));
@@ -317,9 +341,10 @@ public sealed class Replicacion(BaseDeDatos db)
         (string Tabla, string Columna)[] refs = tabla switch
         {
             "users" => [("visits", "created_by"), ("visits", "exited_by"), ("parcels", "received_by"), ("parcels", "delivered_by"),
-                        ("parcel_notices", "user_id"), ("audit_log", "user_id")],
-            "places" => [("contacts", "place_id"), ("visits", "place_id"), ("parcels", "place_id")],
-            "contacts" => [("visits", "contact_id"), ("parcels", "contact_id"), ("parcel_notices", "contact_id")],
+                        ("parcel_notices", "user_id"), ("audit_log", "user_id"), ("blocked_hits", "user_id")],
+            "places" => [("contacts", "place_id"), ("visits", "place_id"), ("parcels", "place_id"), ("preauths", "place_id"), ("blocked", "place_id")],
+            "contacts" => [("visits", "contact_id"), ("parcels", "contact_id"), ("parcel_notices", "contact_id"), ("preauths", "contact_id")],
+            "blocked" => [("blocked_hits", "blocked_id")],
             "visitors" => [("visits", "visitor_id")],
             "parcels" => [("parcel_notices", "parcel_id")],
             _ => [],
@@ -547,6 +572,83 @@ public sealed class Replicacion(BaseDeDatos db)
         Sql.Exec(c, tx, "INSERT INTO parcel_notices(uid, parcel_id, contact_id, channel, notified_at, user_id) VALUES ($uid, $p, $c, $ch, $n, $u)",
             ("$uid", uid), ("$p", parcel), ("$c", contact), ("$ch", canal), ("$n", d.Texto("notified_at") ?? BaseDeDatos.Ahora()),
             ("$u", d.Ref("user", "users")));
+        return uid;
+    }
+
+    private string PaseRecibido(SqliteConnection c, SqliteTransaction tx, string uid, Lector d)
+    {
+        if (Id(c, tx, "preauths", uid) is long id)
+        {
+            // Usos y cancelación solo avanzan (un uso en una portería y una cancelación del residente nunca se pierden).
+            Sql.Exec(c, tx,
+                """
+                UPDATE preauths SET uses = max(uses, $u), cancelled = max(cancelled, $c),
+                       last_used_at = CASE WHEN $l IS NOT NULL AND ($l > coalesce(last_used_at, '')) THEN $l ELSE last_used_at END,
+                       updated_at = CASE WHEN $up > updated_at THEN $up ELSE updated_at END
+                WHERE id = $id AND (uses < $u OR cancelled < $c OR coalesce(last_used_at, '') < coalesce($l, ''))
+                """,
+                ("$u", d.Num("uses") ?? 0), ("$c", d.Num("cancelled") ?? 0), ("$l", d.Texto("last_used_at")),
+                ("$up", d.Texto("updated_at") ?? BaseDeDatos.Ahora()), ("$id", id));
+            return uid;
+        }
+        var place = d.Ref("place", "places") ?? throw new InvalidOperationException("Pase sin destino.");
+        var doc = ReglasVisita.Documento(d.Texto("documento"));
+        Sql.Exec(c, tx,
+            """
+            INSERT INTO preauths(uid, code, place_id, contact_id, document, doc_mask, doc_enc, given_names, family_names, plate, valid_from,
+                                 valid_to, multi, uses, last_used_at, cancelled, authorized_by, created_at, updated_at)
+            VALUES ($uid, $code, $p, $c, $d, $m, $e, $g, $f, $pl, $vf, $vt, $multi, $uses, $lu, $can, $a, $cr, $up)
+            """,
+            ("$uid", uid), ("$code", d.Texto("code") ?? throw new InvalidOperationException("Pase sin código.")), ("$p", place),
+            ("$c", d.Ref("contact", "contacts")), ("$d", doc is null ? null : db.Cifrador.Huella(doc)),
+            ("$m", doc is null ? null : ReglasVisita.Enmascarar(doc)), ("$e", doc is null ? null : db.Cifrador.CifrarTexto(doc)),
+            ("$g", d.Texto("given_names") ?? ""), ("$f", d.Texto("family_names") ?? ""), ("$pl", d.Texto("plate")),
+            ("$vf", d.Texto("valid_from") ?? throw new InvalidOperationException("Pase sin fecha.")),
+            ("$vt", d.Texto("valid_to") ?? throw new InvalidOperationException("Pase sin fecha.")), ("$multi", d.Num("multi") ?? 0),
+            ("$uses", d.Num("uses") ?? 0), ("$lu", d.Texto("last_used_at")), ("$can", d.Num("cancelled") ?? 0),
+            ("$a", d.Texto("authorized_by") ?? ""), ("$cr", d.Texto("created_at") ?? BaseDeDatos.Ahora()),
+            ("$up", d.Texto("updated_at") ?? BaseDeDatos.Ahora()));
+        return uid;
+    }
+
+    private string Bloqueo(SqliteConnection c, SqliteTransaction tx, string uid, Lector d)
+    {
+        var kind = d.Num("kind") ?? 1;
+        string clave;
+        string? enc = null;
+        if (kind == 2) clave = d.Texto("plate") ?? throw new InvalidOperationException("Bloqueo sin placa.");
+        else
+        {
+            var doc = ReglasVisita.Documento(d.Texto("documento")) ?? throw new InvalidOperationException("Bloqueo sin cédula.");
+            clave = db.Cifrador.Huella(doc);
+            enc = db.Cifrador.CifrarTexto(doc);
+        }
+        (string, object?)[] v =
+        [
+            ("$uid", uid), ("$k", kind), ("$key", clave), ("$m", d.Texto("value_mask") ?? ""), ("$e", enc), ("$n", d.Texto("full_name")),
+            ("$r", d.Texto("reason") ?? ""), ("$p", d.Ref("place", "places")), ("$a", d.Texto("added_by") ?? ""), ("$act", d.Num("active") ?? 1),
+            ("$cr", d.Texto("created_at") ?? BaseDeDatos.Ahora()), ("$up", d.Texto("updated_at") ?? BaseDeDatos.Ahora()),
+        ];
+        if (Id(c, tx, "blocked", uid) is long id)
+        {
+            if (MasNuevo(c, tx, "blocked", id, d.Texto("updated_at")))
+                Sql.Exec(c, tx, "UPDATE blocked SET full_name = $n, reason = $r, active = $act, updated_at = $up WHERE id = $id", [.. v, ("$id", id)]);
+            return uid;
+        }
+        Sql.Exec(c, tx,
+            """
+            INSERT INTO blocked(uid, kind, value_key, value_mask, doc_enc, full_name, reason, place_id, added_by, active, created_at, updated_at)
+            VALUES ($uid, $k, $key, $m, $e, $n, $r, $p, $a, $act, $cr, $up)
+            """, v);
+        return uid;
+    }
+
+    private static string IntentoRecibido(SqliteConnection c, SqliteTransaction tx, string uid, Lector d)
+    {
+        if (Id(c, tx, "blocked_hits", uid) is not null) return uid;
+        var bloqueo = d.Ref("blocked", "blocked") ?? throw new InvalidOperationException("Intento sin registro de la lista.");
+        Sql.Exec(c, tx, "INSERT INTO blocked_hits(uid, blocked_id, at, user_id, gate) VALUES ($uid, $b, $at, $u, $g)",
+            ("$uid", uid), ("$b", bloqueo), ("$at", d.Texto("at") ?? BaseDeDatos.Ahora()), ("$u", d.Ref("user", "users")), ("$g", d.Texto("gate")));
         return uid;
     }
 

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1A33">
+<meta name="referrer" content="no-referrer">
+<title>Mis visitas · Portería STAT</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/movil/movil.css?v=2.5.0">
+<link rel="stylesheet" href="/residente/residente.css?v=2.5.0">
+<script src="/residente/residente.js?v=2.5.0" defer></script>
+</head>
+<body>
+<header class="barra">
+  <img class="logo" src="/marca/icono-oscuro.svg" alt="">
+  <div class="titulo"><span class="wm">PORTERÍA<b>STAT</b></span><small id="r-edificio"></small></div>
+</header>
+
+<main>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="v-invalido" class="vista" hidden>
+    <h1>Enlace no válido</h1>
+    <p class="gris">Este enlace ya no sirve. Pide uno nuevo a la administración de tu edificio.</p>
+  </section>
+
+  <section id="v-inicio" class="vista" hidden>
+    <h1 id="r-hola">Hola</h1>
+    <p class="gris" id="r-destino"></p>
+
+    <form id="f-pase" class="tarjeta-form">
+      <h2>Autorizar una visita</h2>
+      <p class="gris peq">El visitante recibe un código de 6 números. En portería solo lo muestra y entra más rápido.</p>
+      <label>Nombres *<input id="p-nombres" required maxlength="60" autocomplete="off"></label>
+      <label>Apellidos<input id="p-apellidos" maxlength="60" autocomplete="off"></label>
+      <label>Cédula (si la sabes)<input id="p-cedula" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+      <label>Placa del vehículo (si viene en carro o moto)<input id="p-placa" maxlength="10" autocapitalize="characters" autocomplete="off"></label>
+      <div class="fechas">
+        <label>Desde<input id="p-desde" type="date" required></label>
+        <label>Hasta<input id="p-hasta" type="date" required></label>
+      </div>
+      <label class="check"><input id="p-varias" type="checkbox"> Puede entrar varias veces en esas fechas (por ejemplo, empleada o niñera)</label>
+      <button type="submit" class="grande">Crear pase</button>
+    </form>
+
+    <div id="p-creado" class="creado" hidden>
+      <h2>Pase listo</h2>
+      <p class="gris peq" id="c-detalle"></p>
+      <div class="codigo" id="c-codigo"></div>
+      <button type="button" class="grande verde" id="c-whatsapp">Enviar por WhatsApp</button>
+      <button type="button" class="grande sec" id="c-copiar">Copiar mensaje</button>
+    </div>
+
+    <h2>Mis pases</h2>
+    <ul id="l-pases" class="tarjetas"></ul>
+
+    <details class="bloqueos">
+      <summary>Personas que no pueden entrar a mi apartamento</summary>
+      <p class="gris peq">Si alguien de esta lista llega a portería, el vigilante ve una alerta. Solo aplica a tu apartamento u oficina.</p>
+      <form id="f-bloqueo">
+        <label>Tipo
+          <select id="b-tipo"><option value="cedula">Cédula</option><option value="placa">Placa</option></select>
+        </label>
+        <label>Número<input id="b-valor" required maxlength="20" autocomplete="off"></label>
+        <label>Nombre (opcional)<input id="b-nombre" maxlength="120" autocomplete="off"></label>
+        <label>Motivo *<input id="b-motivo" required maxlength="200" autocomplete="off"></label>
+        <button type="submit" class="grande sec">Agregar a la lista</button>
+      </form>
+      <ul id="l-bloqueos" class="tarjetas"></ul>
+    </details>
+  </section>
+  <p class="sello gris peq">Portería STAT · un producto de STAT S.A.S.</p>
+</main>
+</body>
+</html>

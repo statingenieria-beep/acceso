@@ -216,6 +216,87 @@ public class ReplicacionTests : IDisposable
         Assert.Single(new VisitasService(_pc2.Db, _pc2.Admin).Listar(new FiltroVisitas()));
     }
 
+    [Fact]
+    public void Pase_del_residente_llega_a_las_porterias_y_se_usa_una_vez()
+    {
+        Directorio(_pc1);
+        Sincronizar(_pc1.Db);
+        var central = new PasesService(_central.Db);
+        var aptoC = new DirectorioService(_central.Db, _central.Admin).ListarDestinos().Single();
+        var hoy = PasesService.HoyColombia();
+        var pase = central.Crear(new NuevoPase
+        {
+            PlaceId = aptoC.Id, Documento = "52.111.222", Nombres = "Lucía", Apellidos = "Gómez", Placa = "abc-123",
+            Desde = hoy, Hasta = hoy.AddDays(1), AutorizadoPor = "Ana Pérez",
+        });
+        Assert.Equal(6, pase.Codigo.Length);
+        Assert.Equal("Vigente", pase.Estado(hoy));
+
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+        var enPc1 = new PasesService(_pc1.Db).Buscar(pase.Codigo);
+        Assert.Equal("52111222", enPc1.Documento);
+        Assert.Equal("ABC123", enPc1.Placa);
+        Assert.Equal("Torre A - 0203", enPc1.Destino);
+
+        new PasesService(_pc1.Db).MarcarUso(enPc1.Id);
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+        Assert.Equal(1, central.PorUid(pase.Uid)!.Usos);
+        var ex = Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => new PasesService(_pc2.Db).Buscar(pase.Codigo));
+        Assert.Contains("ya se usó", ex.Message);
+
+        // Uno de varias veces cancelado por el residente deja de servir en todas las porterías.
+        var varias = central.Crear(new NuevoPase
+        {
+            PlaceId = aptoC.Id, Nombres = "Rosa", Desde = hoy, Hasta = hoy.AddDays(60), VariasVeces = true, AutorizadoPor = "Ana Pérez",
+        });
+        Sincronizar(_pc2.Db);
+        var p2 = new PasesService(_pc2.Db);
+        p2.MarcarUso(p2.Buscar(varias.Codigo).Id);
+        Assert.NotNull(p2.Buscar(varias.Codigo)); // sirve otra vez
+        central.Cancelar(aptoC.Id, varias.Uid);
+        Sincronizar(_pc2.Db);
+        Assert.Contains("canceló", Assert.Throws<StatPorteria.Core.Common.ValidationException>(() => p2.Buscar(varias.Codigo)).Message);
+        Assert.Equal(1, central.PorUid(varias.Uid)!.Usos); // el uso de la portería también llegó
+        Assert.True(central.PorUid(varias.Uid)!.Cancelado);
+    }
+
+    [Fact]
+    public void Lista_de_no_autorizados_alerta_en_las_porterias_y_registra_el_intento()
+    {
+        var (apto, _) = Directorio(_pc1);
+        Sincronizar(_pc1.Db);
+        var aptoC = new DirectorioService(_central.Db, _central.Admin).ListarDestinos().Single();
+        var lista = new NoAutorizadosService(_central.Db);
+        lista.Agregar(new NuevoNoAutorizado { Tipo = TipoBloqueo.Cedula, Valor = "80.123.456", Nombre = "Pedro Ruiz", Motivo = "Exempleado", AgregadoPor = "Administración" });
+        lista.Agregar(new NuevoNoAutorizado { Tipo = TipoBloqueo.Placa, Valor = "xyz 987", Motivo = "Debe parqueadero", PlaceId = aptoC.Id, AgregadoPor = "Ana Pérez" });
+        Assert.Contains("ya está", Assert.Throws<StatPorteria.Core.Common.ValidationException>(() =>
+            lista.Agregar(new NuevoNoAutorizado { Tipo = TipoBloqueo.Cedula, Valor = "80123456", Motivo = "Otra vez" })).Message);
+
+        Sincronizar(_pc2.Db);
+        var enPc2 = new NoAutorizadosService(_pc2.Db);
+        var hallado = Assert.Single(enPc2.Revisar(TipoBloqueo.Cedula, "80123456", null, _pc2.Vigilante, "Portería 2"));
+        Assert.Equal("Exempleado", hallado.Motivo);
+        Assert.Contains("Todo el edificio", NoAutorizadosService.TextoAlerta([hallado]));
+        Assert.Empty(enPc2.Revisar(TipoBloqueo.Cedula, "1111111", null, _pc2.Vigilante, null));
+        // La placa solo está bloqueada para ese apartamento.
+        var aptoPc2 = new DirectorioService(_pc2.Db, _pc2.Admin).ListarDestinos().Single();
+        Assert.Empty(enPc2.Revisar(TipoBloqueo.Placa, "XYZ987", aptoPc2.Id + 1000, _pc2.Vigilante, null));
+        Assert.Single(enPc2.Revisar(TipoBloqueo.Placa, "XYZ-987", aptoPc2.Id, _pc2.Vigilante, null));
+
+        Sincronizar(_pc2.Db);
+        var intentos = lista.Intentos();
+        Assert.Equal(2, intentos.Count);
+        Assert.Contains(intentos, i => i.Motivo == "Exempleado" && i.Porteria == "Portería 2");
+
+        // Quitar de la lista en la web deja de alertar en las porterías.
+        lista.Quitar(lista.Listar().Single(b => b.Tipo == TipoBloqueo.Cedula).Uid);
+        Sincronizar(_pc2.Db);
+        Assert.Empty(enPc2.Revisar(TipoBloqueo.Cedula, "80123456", null, _pc2.Vigilante, null));
+        _ = apto;
+    }
+
     private static List<string> Uids(BaseDeDatos db)
     {
         using var c = db.Abrir();

@@ -1,3 +1,4 @@
+using StatPorteria.Server.Residente;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.RateLimiting;
@@ -119,6 +120,7 @@ app.MapApi();
 app.MapApiEdificio();
 app.MapApiCuentas();
 app.MapApiMovil();
+app.MapApiResidente();
 app.MapApiActualizacion();
 
 app.Run();

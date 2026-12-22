@@ -278,6 +278,7 @@ function pintarDirectorio() {
       const fila = el('li');
       const avisos = [c.whatsapp && 'WhatsApp', c.avisoCorreo && 'correo'].filter(Boolean).join(' y ');
       fila.append(celda(c.nombre, `${c.tipo} · ${c.telefono}` + (c.correo ? ` · ${c.correo}` : '') + (avisos ? ` · avisos por ${avisos}` : '')),
+        boton('Enlace de visitas', () => enlaceResidente(p, c)),
         boton('Editar', () => abrirContacto(p, c)),
         boton('Eliminar', () => eliminar('contactos', c.id,
           `¿Eliminar a ${c.nombre}? Si ya tiene visitas o correspondencia, se oculta y su historial se conserva para los reportes.`)));
@@ -290,6 +291,72 @@ function pintarDirectorio() {
   vacio(ul, directorio.length ? 'Sin resultados.' : 'Todavía no hay apartamentos ni oficinas.');
   $('d-conteo').textContent = `${n} destino(s)`;
 }
+
+// Enlace personal del residente para preautorizar visitas (se manda por WhatsApp).
+async function enlaceResidente(p, c) {
+  const r = await api('POST', `/contactos/${c.id}/enlace`);
+  $('en-detalle').textContent = `${c.nombre} · ${p.destino}`;
+  $('en-mensaje').value = r.mensaje;
+  $('en-copiar').textContent = 'Copiar';
+  const wa = $('en-whatsapp');
+  wa.href = r.whatsapp || ('https://wa.me/?text=' + encodeURIComponent(r.mensaje));
+  $('dlg-enlace').showModal();
+}
+
+$('en-copiar').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('en-mensaje').value); $('en-copiar').textContent = 'Copiado'; }
+  catch { $('en-mensaje').select(); }
+});
+
+// ---------- Pases y no autorizados ----------
+
+async function cargarSeguridad() {
+  const [na, pases] = await Promise.all([api('GET', '/no-autorizados'), api('GET', '/pases')]);
+  const ul = $('na-lista');
+  ul.replaceChildren();
+  for (const b of na.lista) {
+    const li = el('li');
+    li.append(el('span', b.tipo === 'placa' ? 'Placa' : 'Cédula', 'etiqueta rojo'),
+      celda(`${b.valor}${b.nombre ? ' · ' + b.nombre : ''}`, `${b.motivo} · ${b.alcance} · ${b.agregadoPor}` +
+        (b.intentos ? ` · ${b.intentos} intento(s), el último ${cuando(b.ultimoIntento)}` : '')),
+      boton('Quitar', async () => {
+        if (!window.confirm('¿Quitar de la lista de no autorizados?')) return;
+        await api('POST', `/no-autorizados/${b.uid}/quitar`);
+        await cargarSeguridad();
+      }));
+    ul.append(li);
+  }
+  vacio(ul, 'La lista está vacía.');
+  const ui = $('na-intentos');
+  ui.replaceChildren();
+  for (const i of na.intentos) {
+    const li = el('li');
+    li.append(celda(`${i.valor}${i.nombre ? ' · ' + i.nombre : ''}`, `${cuando(i.fecha)} · ${i.porteria || 'portería'}${i.usuario ? ' · ' + i.usuario : ''} · ${i.motivo}`));
+    ui.append(li);
+  }
+  vacio(ui, 'Nadie de la lista ha intentado entrar.');
+  const up = $('pa-lista');
+  up.replaceChildren();
+  for (const p of pases) {
+    const li = el('li');
+    const color = p.estado === 'Vigente' || p.estado === 'Programado' ? 'verde' : p.estado === 'Cancelado' ? 'rojo' : 'gris';
+    const f = (d) => new Date(d + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+    li.append(el('span', p.estado, 'etiqueta ' + color),
+      celda(`${p.visitante} → ${p.destino}`, `Código ${p.codigo} · ${p.desde === p.hasta ? f(p.desde) : `${f(p.desde)} a ${f(p.hasta)}`}` +
+        `${p.variasVeces ? ' · varias veces' : ''} · autorizó ${p.autorizadoPor}${p.usos ? ` · usado ${p.usos} vez/veces` : ''}`));
+    up.append(li);
+  }
+  vacio(up, 'Todavía no hay pases.');
+}
+
+$('form-bloqueo').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  intentar(async () => {
+    await api('POST', '/no-autorizados', { tipo: $('na-tipo').value, valor: $('na-valor').value, nombre: $('na-nombre').value, motivo: $('na-motivo').value });
+    $('form-bloqueo').reset();
+    await cargarSeguridad();
+  });
+});
 
 let relojCambios = null;
 const MOSTRAR_APLICADOS_MS = 60 * 1000;
@@ -508,7 +575,7 @@ async function cargarMetricas() {
   }
 }
 
-const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, usuarios: cargarUsuarios, metricas: cargarMetricas, reportes: async () => {} };
+const cargadores = { visitas: cargarVisitas, correspondencia: cargarCorrespondencia, directorio: cargarDirectorio, usuarios: cargarUsuarios, seguridad: cargarSeguridad, metricas: cargarMetricas, reportes: async () => {} };
 
 for (const b of document.querySelectorAll('.pestanas button')) {
   b.addEventListener('click', () => intentar(async () => {
