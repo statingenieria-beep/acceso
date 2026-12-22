@@ -293,15 +293,23 @@ function pintarDirectorio() {
 }
 
 // Enlace personal del residente para preautorizar visitas (se manda por WhatsApp).
-async function enlaceResidente(p, c) {
-  const r = await api('POST', `/contactos/${c.id}/enlace`);
-  $('en-detalle').textContent = `${c.nombre} · ${p.destino}`;
+let enlaceActual = null;
+async function enlaceResidente(p, c, nuevo) {
+  const r = await api('POST', `/contactos/${c.id}/enlace` + (nuevo ? '?nuevo=true' : ''));
+  enlaceActual = { p, c };
+  $('en-detalle').textContent = `${c.nombre} · ${p.destino}` + (nuevo ? ' · enlace nuevo (el anterior ya no sirve)' : '');
   $('en-mensaje').value = r.mensaje;
   $('en-copiar').textContent = 'Copiar';
   const wa = $('en-whatsapp');
   wa.href = r.whatsapp || ('https://wa.me/?text=' + encodeURIComponent(r.mensaje));
-  $('dlg-enlace').showModal();
+  if (!$('dlg-enlace').open) $('dlg-enlace').showModal();
 }
+
+$('en-nuevo').addEventListener('click', () => {
+  if (!enlaceActual) return;
+  if (!confirm('¿Cambiar el enlace de ' + enlaceActual.c.nombre + '? El enlace anterior dejará de servir y tendrás que enviarle el nuevo.')) return;
+  intentar(() => enlaceResidente(enlaceActual.p, enlaceActual.c, true));
+});
 
 $('en-copiar').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('en-mensaje').value); $('en-copiar').textContent = 'Copiado'; }

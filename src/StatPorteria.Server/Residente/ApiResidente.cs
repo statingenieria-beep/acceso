@@ -14,6 +14,8 @@ namespace StatPorteria.Server.Residente;
 public sealed record SolicitudPase(string? Nombres, string? Apellidos, string? Documento, string? Placa, DateOnly? Desde, DateOnly? Hasta,
     bool VariasVeces);
 
+public sealed record SolicitudEnlacePuesto(string? ContactoUid);
+
 public sealed record SolicitudBloqueo(string? Tipo, string? Valor, string? Nombre, string? Motivo, long? PlaceId);
 
 /// <summary>El residente detrás de un enlace personal: quién es y en qué edificio.</summary>
@@ -115,46 +117,50 @@ public static class ApiResidente
         }).RequireRateLimiting("acceso");
     }
 
+    /// <summary>
+    /// El programa del PC (vigilante o administrador) reenvía el enlace de visitas de un residente. Es el mismo enlace
+    /// que ya tiene; solo la administración puede cambiarlo desde la web.
+    /// </summary>
+    public static void MapPuesto(WebApplication app)
+    {
+        app.MapPost("/api/puestos/enlace-residente", async (SolicitudEnlacePuesto s, HttpContext ctx, BaseServidor db, PorteriasNube nube,
+            Cofre cofre, CancellationToken ct) =>
+        {
+            var auth = ctx.Request.Headers.Authorization.ToString();
+            var token = auth.StartsWith("Bearer ", StringComparison.Ordinal) ? auth[7..].Trim() : "";
+            if (token.Length is < 20 or > 100 || string.IsNullOrWhiteSpace(s.ContactoUid) || s.ContactoUid.Length > 64)
+                return Results.Json(new { error = "Puesto no activado o desactivado." }, statusCode: StatusCodes.Status401Unauthorized);
+            Guid licencia;
+            await using (var c = await db.AbrirAsync(ct))
+            await using (var q = new NpgsqlCommand(
+                """
+                SELECT l.id FROM puestos p JOIN licencias l ON l.id = p.licencia_id JOIN edificios e ON e.id = l.edificio_id
+                WHERE p.token_hash = $1 AND p.activo AND p.tipo = 'pc' AND l.estado = 'activa' AND e.activo
+                """, c))
+            {
+                q.Parameters.AddWithValue(Tokens.Hash(token));
+                if (await q.ExecuteScalarAsync(ct) is not Guid l)
+                    return Results.Json(new { error = "Puesto no activado o licencia no vigente." }, statusCode: StatusCodes.Status401Unauthorized);
+                licencia = l;
+            }
+            var porteria = await nube.CentralAsync(licencia, ct);
+            var contacto = ContactoPorUid(await nube.BaseAsync(porteria, ct), s.ContactoUid)
+                ?? throw new ValidationException("Esa persona aún no ha llegado al servidor. Espera unos segundos e intenta de nuevo.");
+            return Results.Ok(await EnlaceAsync(db, cofre, porteria, contacto, Origen(ctx), nuevo: false, ct));
+        }).RequireRateLimiting("acceso");
+    }
+
     /// <summary>Lo del administrador del edificio (dentro del grupo /api/edificio, ya con sesión).</summary>
     public static void MapAdmin(RouteGroupBuilder g)
     {
-        // Enlace personal del residente para preautorizar visitas; reemplaza el anterior de esa persona.
-        g.MapPost("/contactos/{id:long}/enlace", async (long id, HttpContext ctx, BaseServidor db, PorteriasNube nube, CancellationToken ct) =>
+        // Enlace personal del residente para preautorizar visitas. Reenviarlo manda el mismo; con nuevo=true se cambia
+        // (el anterior deja de servir), por si el residente lo compartió.
+        g.MapPost("/contactos/{id:long}/enlace", async (long id, bool? nuevo, HttpContext ctx, BaseServidor db, PorteriasNube nube, Cofre cofre,
+            CancellationToken ct) =>
         {
             var porteria = await CentralAsync(ctx, nube, ct);
-            var central = await nube.BaseAsync(porteria, ct);
-            var (uid, nombre, telefono, whatsapp) = Contacto(central, id) ?? throw new ValidationException("Esa persona ya no está en el directorio.");
-            var token = Tokens.Nuevo();
-            await using (var c = await db.AbrirAsync(ct))
-            await using (var tx = await c.BeginTransactionAsync(ct))
-            {
-                await using (var off = new NpgsqlCommand("UPDATE enlaces_residente SET activo = false WHERE porteria_id = $1 AND contacto_uid = $2", c, tx))
-                {
-                    off.Parameters.AddWithValue(porteria);
-                    off.Parameters.AddWithValue(uid);
-                    await off.ExecuteNonQueryAsync(ct);
-                }
-                await using (var ins = new NpgsqlCommand(
-                    "INSERT INTO enlaces_residente(id, token_hash, porteria_id, contacto_uid) VALUES ($1, $2, $3, $4)", c, tx))
-                {
-                    ins.Parameters.AddWithValue(Guid.NewGuid());
-                    ins.Parameters.AddWithValue(Tokens.Hash(token));
-                    ins.Parameters.AddWithValue(porteria);
-                    ins.Parameters.AddWithValue(uid);
-                    await ins.ExecuteNonQueryAsync(ct);
-                }
-                await tx.CommitAsync(ct);
-            }
-            var url = $"{Origen(ctx)}/residente/#{token}";
-            string? numero = null;
-            try { numero = whatsapp ? Reglas.WhatsAppNumber(telefono) : null; } catch (ValidationException) { }
-            var mensaje = $"Hola {nombre.Split(' ')[0]}, este es tu enlace personal para autorizar visitas en portería. " +
-                          $"Con él registras a tus visitantes y les envías un código para entrar más rápido. No lo compartas: {url}";
-            return Results.Ok(new
-            {
-                url, nombre, mensaje,
-                whatsapp = numero is null ? null : $"https://wa.me/{numero}?text={Uri.EscapeDataString(mensaje)}",
-            });
+            var contacto = Contacto(await nube.BaseAsync(porteria, ct), id) ?? throw new ValidationException("Esa persona ya no está en el directorio.");
+            return Results.Ok(await EnlaceAsync(db, cofre, porteria, contacto, Origen(ctx), nuevo == true, ct));
         });
 
         g.MapGet("/pases", async (HttpContext ctx, PorteriasNube nube, CancellationToken ct) =>
@@ -221,14 +227,91 @@ public static class ApiResidente
     }
 
     private static IResult NoValido() =>
-        Results.Json(new { error = "Este enlace ya no sirve. Pide uno nuevo a la administración del edificio." }, statusCode: 401);
+        Results.Json(new { error = "Este enlace ya no sirve. Pídele el nuevo a la portería o a la administración del edificio." }, statusCode: 401);
 
     private static bool UidValido(string uid) => uid.Length is >= 8 and <= 64 && uid.All(char.IsAsciiLetterOrDigit);
 
-    private static string Origen(HttpContext ctx)
+    /// <summary>
+    /// Enlace de visitas de un residente: el activo si ya tiene uno (para que el que guardó siga sirviendo) o uno nuevo.
+    /// Con <paramref name="nuevo"/> siempre se crea otro y el anterior deja de servir.
+    /// </summary>
+    public static async Task<object> EnlaceAsync(BaseServidor db, Cofre cofre, Guid porteria,
+        (string Uid, string Nombre, string Telefono, bool WhatsApp) contacto, string origen, bool nuevo, CancellationToken ct)
     {
+        string? token = null;
+        await using (var c = await db.AbrirAsync(ct))
+        {
+            if (!nuevo)
+            {
+                await using var q = new NpgsqlCommand(
+                    """
+                    SELECT token_cifrado FROM enlaces_residente
+                    WHERE porteria_id = $1 AND contacto_uid = $2 AND activo AND token_cifrado IS NOT NULL ORDER BY creado DESC LIMIT 1
+                    """, c);
+                q.Parameters.AddWithValue(porteria);
+                q.Parameters.AddWithValue(contacto.Uid);
+                if (await q.ExecuteScalarAsync(ct) is byte[] cifrado)
+                {
+                    try { token = System.Text.Encoding.UTF8.GetString(cofre.Descifrar(cifrado)); }
+                    catch (System.Security.Cryptography.CryptographicException) { token = null; }
+                }
+            }
+            if (token is null)
+            {
+                token = Tokens.Nuevo();
+                await using var tx = await c.BeginTransactionAsync(ct);
+                await using (var off = new NpgsqlCommand("UPDATE enlaces_residente SET activo = false WHERE porteria_id = $1 AND contacto_uid = $2", c, tx))
+                {
+                    off.Parameters.AddWithValue(porteria);
+                    off.Parameters.AddWithValue(contacto.Uid);
+                    await off.ExecuteNonQueryAsync(ct);
+                }
+                await using (var ins = new NpgsqlCommand(
+                    "INSERT INTO enlaces_residente(id, token_hash, porteria_id, contacto_uid, token_cifrado) VALUES ($1, $2, $3, $4, $5)", c, tx))
+                {
+                    ins.Parameters.AddWithValue(Guid.NewGuid());
+                    ins.Parameters.AddWithValue(Tokens.Hash(token));
+                    ins.Parameters.AddWithValue(porteria);
+                    ins.Parameters.AddWithValue(contacto.Uid);
+                    ins.Parameters.AddWithValue(cofre.Cifrar(System.Text.Encoding.UTF8.GetBytes(token)));
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+                await tx.CommitAsync(ct);
+            }
+        }
+        var url = $"{origen}/residente/#{token}";
+        string? numero = null;
+        try { numero = contacto.WhatsApp ? Reglas.WhatsAppNumber(contacto.Telefono) : null; } catch (ValidationException) { }
+        var mensaje = $"Hola {contacto.Nombre.Split(' ')[0]}, este es tu enlace personal para autorizar visitas en portería. " +
+                      "Con él registras a tus visitantes y les envías un código para entrar más rápido. " +
+                      $"Guárdalo o agrégalo a la pantalla de inicio de tu celular, y no lo compartas: {url}";
+        return new
+        {
+            url, nombre = contacto.Nombre, mensaje,
+            whatsapp = numero is null ? null : $"https://wa.me/{numero}?text={Uri.EscapeDataString(mensaje)}",
+        };
+    }
+
+    /// <summary>
+    /// Dirección para los enlaces que se mandan a los residentes. Si la solicitud llega por la red local (el PC o el
+    /// panel en la LAN), se usa la dirección pública, porque el residente abre el enlace desde internet.
+    /// </summary>
+    public static string Origen(HttpContext ctx)
+    {
+        var host = ctx.Request.Host.Host;
+        var local = host is "localhost" || (System.Net.IPAddress.TryParse(host, out var ip) &&
+            (System.Net.IPAddress.IsLoopback(ip) || EsPrivada(ip)));
+        if (local)
+            return (ctx.RequestServices.GetService<IConfiguration>()?["STAT_URL_PUBLICA"] ?? "https://porteria.mystatapp.com").TrimEnd('/');
         var proto = ctx.Request.Headers["X-Forwarded-Proto"].FirstOrDefault() ?? ctx.Request.Scheme;
         return $"{proto}://{ctx.Request.Host}";
+    }
+
+    private static bool EsPrivada(System.Net.IPAddress ip)
+    {
+        var b = ip.MapToIPv4().GetAddressBytes();
+        return ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+               (b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168));
     }
 
     private static async Task<Guid> CentralAsync(HttpContext ctx, PorteriasNube nube, CancellationToken ct) =>
@@ -276,12 +359,18 @@ public static class ApiResidente
         return rd.Read() ? new ResidenteEnlace(porteria, edificio, rd.GetInt64(0), rd.GetString(1), rd.GetInt64(2), rd.GetString(3)) : null;
     }
 
-    private static (string Uid, string Nombre, string Telefono, bool WhatsApp)? Contacto(BaseDeDatos central, long id)
+    public static (string Uid, string Nombre, string Telefono, bool WhatsApp)? Contacto(BaseDeDatos central, long id) =>
+        ContactoPor(central, "id = $v", id);
+
+    public static (string Uid, string Nombre, string Telefono, bool WhatsApp)? ContactoPorUid(BaseDeDatos central, string uid) =>
+        ContactoPor(central, "uid = $v", uid);
+
+    private static (string Uid, string Nombre, string Telefono, bool WhatsApp)? ContactoPor(BaseDeDatos central, string filtro, object valor)
     {
         using var cn = central.Abrir();
         using var cmd = cn.CreateCommand();
-        cmd.CommandText = "SELECT uid, full_name, phone, whatsapp_opt_in FROM contacts WHERE id = $id AND active = 1 AND uid IS NOT NULL";
-        cmd.Parameters.AddWithValue("$id", id);
+        cmd.CommandText = $"SELECT uid, full_name, phone, whatsapp_opt_in FROM contacts WHERE {filtro} AND active = 1 AND uid IS NOT NULL";
+        cmd.Parameters.AddWithValue("$v", valor);
         using SqliteDataReader r = cmd.ExecuteReader();
         return r.Read() ? (r.GetString(0), r.GetString(1), r.GetString(2), r.GetBoolean(3)) : null;
     }

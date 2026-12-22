@@ -258,6 +258,7 @@ internal sealed class VisitantesPage : UserControl
         acciones.Controls.Add(Ui.Button("Entrar con pase", (_, _) => { Abrir(); _codigoPase.Focus(); }));
         acciones.Controls.Add(Ui.Button("Registrar salida", (_, _) => RegistrarSalida(), primary: true));
         acciones.Controls.Add(Ui.Button("Ver foto", (_, _) => VerFoto()));
+        acciones.Controls.Add(Ui.Button("Enlace de visitas", (_, _) => { using var d = new EnlaceResidenteDialog(_db, _usuario); d.ShowDialog(FindForm()); }));
         if (_usuario.EsAdministrador)
             acciones.Controls.Add(Ui.Button("Eliminar prueba", (_, _) => EliminarPrueba()));
         acciones.Controls.Add(_resultado);

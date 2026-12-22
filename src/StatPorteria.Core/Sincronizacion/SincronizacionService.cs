@@ -568,6 +568,41 @@ public sealed class SincronizacionService(BaseDeDatos db)
         return new UsuariosService(db).AsegurarDuenoCuenta(co, nombre, clave);
     }
 
+    /// <summary>
+    /// Pide al servidor el enlace de visitas del residente para reenviárselo. Es el mismo enlace que ya tiene (no lo
+    /// cambia), así que lo puede mandar el vigilante. Necesita internet.
+    /// </summary>
+    public async Task<EnlaceResidente> EnlaceResidenteAsync(IServidorRemoto servidor, long contactoId, CancellationToken ct = default)
+    {
+        var token = Ajuste("token") is { } t ? db.Cifrador.DescifrarTexto(t) : null;
+        if (token is null) throw new ValidationException("Este PC aún no está conectado al servidor (Servidor y nube).");
+        string? uid;
+        using (var c = db.Abrir())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT uid FROM contacts WHERE id = $id AND active = 1";
+            cmd.Parameters.AddWithValue("$id", contactoId);
+            uid = cmd.ExecuteScalar() as string;
+        }
+        if (string.IsNullOrEmpty(uid)) throw new ValidationException("Esa persona aún no ha llegado al servidor. Espera unos segundos e intenta de nuevo.");
+        try
+        {
+            return await servidor.EnlaceResidenteAsync(token, uid, ct);
+        }
+        catch (NotSupportedException)
+        {
+            throw new ValidationException("El servidor necesita actualizarse para enviar enlaces de visitas.");
+        }
+        catch (RechazoServidorException ex)
+        {
+            throw new ValidationException(ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            throw new ValidationException("No hay conexión con el servidor. Para enviar el enlace se necesita internet.");
+        }
+    }
+
     public IServidorRemoto? Servidor() => Ajuste("url") is { } url ? ServidorHttp.Para(url) : null;
 
     // ---------- Utilidades ----------

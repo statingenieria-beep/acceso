@@ -177,6 +177,15 @@ public static class ApiMovil
             }));
         });
 
+        // El vigilante reenvía al residente su enlace de visitas (el mismo que ya tiene) por WhatsApp.
+        g.MapPost("/contactos/{id:long}/enlace", async (long id, HttpContext ctx, BaseServidor db, Seguridad.Cofre cofre, CancellationToken ct) =>
+        {
+            var s = Actual(ctx);
+            var contacto = Residente.ApiResidente.Contacto(s.Base, id) ?? throw new ValidationException("Esa persona ya no está en el directorio.");
+            return Results.Ok(await Residente.ApiResidente.EnlaceAsync(db, cofre, s.Celular.PorteriaId, contacto,
+                Residente.ApiResidente.Origen(ctx), nuevo: false, ct));
+        });
+
         g.MapGet("/cedula", (string? doc, HttpContext ctx) =>
         {
             var s = Actual(ctx);

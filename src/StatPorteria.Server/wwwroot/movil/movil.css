@@ -24,7 +24,7 @@ label.check { display: flex; align-items: center; gap: 10px; font-size: 15px; co
 label.check input { width: 22px; height: 22px; margin: 0; accent-color: var(--azul); }
 button, .boton { font: inherit; font-weight: 600; border: 0; border-radius: 12px; background: var(--azul); color: #fff; padding: 12px 16px; cursor: pointer; text-align: center; }
 button.sec, .boton.sec { background: #fff; color: var(--noche); border: 1.5px solid var(--borde); }
-button.grande { display: block; width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; }
+button.grande, a.boton.grande { display: block; box-sizing: border-box; text-decoration: none; width: 100%; padding: 15px; font-size: 17px; margin-top: 14px; }
 button.peq { padding: 8px 12px; font-size: 14px; }
 button:disabled { opacity: .5; }
 .cabecera { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

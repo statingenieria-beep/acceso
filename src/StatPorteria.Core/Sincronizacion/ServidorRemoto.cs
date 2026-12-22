@@ -70,7 +70,14 @@ public interface IServidorRemoto
     /// <summary>Confirma el correo y la clave del dueño de la cuenta de este edificio; devuelve su nombre.</summary>
     Task<string> VerificarCuentaAsync(string token, string correo, string clave, CancellationToken ct = default) =>
         throw new NotSupportedException();
+
+    /// <summary>Enlace personal de visitas de un residente (por el uid del contacto), para reenviarlo por WhatsApp.</summary>
+    Task<EnlaceResidente> EnlaceResidenteAsync(string token, string contactoUid, CancellationToken ct = default) =>
+        throw new NotSupportedException();
 }
+
+/// <summary>Enlace personal del residente y el mensaje listo para WhatsApp (WhatsApp es null si no tiene número válido).</summary>
+public sealed record EnlaceResidente(string Url, string Nombre, string Mensaje, string? WhatsApp);
 
 /// <summary>Cliente HTTP del servidor (el NAS o, más adelante, el dominio con Cloudflare).</summary>
 /// <param name="largo">Cliente sin tiempo de espera corto para descargar el instalador (si falta, se usa <paramref name="http"/>).</param>
@@ -178,6 +185,19 @@ public sealed class ServidorHttp(HttpClient http, HttpClient? largo = null) : IS
         if (r.StatusCode == HttpStatusCode.NotFound) throw new NotSupportedException(); // servidor anterior
         await Revisar(r, ct);
         return (await r.Content.ReadFromJsonAsync<CuerpoCuenta>(Json, ct))?.Nombre ?? "";
+    }
+
+    public async Task<EnlaceResidente> EnlaceResidenteAsync(string token, string contactoUid, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "api/puestos/enlace-residente")
+        {
+            Content = JsonContent.Create(new { contactoUid }, options: Json),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var r = await http.SendAsync(req, ct);
+        if (r.StatusCode == HttpStatusCode.NotFound) throw new NotSupportedException(); // servidor anterior
+        await Revisar(r, ct);
+        return (await r.Content.ReadFromJsonAsync<EnlaceResidente>(Json, ct))!;
     }
 
     private sealed record CuerpoCuenta(string? Nombre);
