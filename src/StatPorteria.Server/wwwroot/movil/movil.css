@@ -70,6 +70,6 @@ button.enlace { background: none; border: 0; color: var(--azul, #0050fd); paddin
 .pase-fila { display: flex; align-items: flex-end; gap: 8px; }
 .pase-fila label { flex: 1; }
 .pase-fila button { padding: 12px 14px; }
-.ok { color: var(--verde); font-weight: 600; }
+.pase-ok { background: #E3F4E8; color: var(--verde); border: 1px solid #B7DFC4; border-radius: 12px; padding: 10px 12px; font-weight: 600; margin: 0 0 12px; }
 p.alerta { background: #FDECEA; color: var(--rojo); border: 2px solid var(--rojo); border-radius: 12px; padding: 10px 12px; font-weight: 700; white-space: pre-line; }
 #d-qr video { width: 100%; border-radius: 12px; background: #000; }
