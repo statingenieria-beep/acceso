@@ -29,7 +29,7 @@ public static class ApiEdificio
     {
         app.MapPost("/api/edificio/sesion", async (SolicitudSesion s, AdminsEdificio admins, HttpContext ctx, CancellationToken ct) =>
         {
-            var (admin, token) = await admins.IniciarSesionAsync(s.Usuario, s.Clave, ct);
+            var (admin, token) = await admins.IniciarSesionAsync(s.Usuario, s.Clave, Api.Api.IpCliente(ctx), ct);
             PonerCookie(ctx, token);
             return Results.Ok(new { admin.Usuario, admin.Nombre, admin.Edificio });
         }).RequireRateLimiting("acceso");

@@ -212,6 +212,9 @@ public sealed class DirectorioService(BaseDeDatos db, Usuario usuario)
                  + (SELECT count(*) FROM parcels WHERE place_id = $id)
                  + (SELECT count(*) FROM visits v JOIN contacts x ON x.id = v.contact_id WHERE x.place_id = $id)
                  + (SELECT count(*) FROM parcels e JOIN contacts x ON x.id = e.contact_id WHERE x.place_id = $id)
+                 + (SELECT count(*) FROM preauths WHERE place_id = $id)
+                 + (SELECT count(*) FROM preauths a JOIN contacts x ON x.id = a.contact_id WHERE x.place_id = $id)
+                 + (SELECT count(*) FROM blocked WHERE place_id = $id)
             """, ("$id", placeId)));
         var ahora = BaseDeDatos.Ahora();
         if (historial == 0)
@@ -229,7 +232,7 @@ public sealed class DirectorioService(BaseDeDatos db, Usuario usuario)
         return historial == 0;
     }
 
-    /// <summary>Elimina el contacto; si ya tiene visitas, correspondencia o avisos, se desactiva y se conserva su historial.</summary>
+    /// <summary>Elimina el contacto; si ya tiene visitas, correspondencia, avisos o pases, se desactiva y se conserva su historial.</summary>
     public bool EliminarContacto(long contactId)
     {
         usuario.ExigirAdministrador();
@@ -240,7 +243,7 @@ public sealed class DirectorioService(BaseDeDatos db, Usuario usuario)
         var historial = Convert.ToInt64(Scalar(c, tx,
             """
             SELECT (SELECT count(*) FROM visits WHERE contact_id = $id) + (SELECT count(*) FROM parcels WHERE contact_id = $id)
-                 + (SELECT count(*) FROM parcel_notices WHERE contact_id = $id)
+                 + (SELECT count(*) FROM parcel_notices WHERE contact_id = $id) + (SELECT count(*) FROM preauths WHERE contact_id = $id)
             """, ("$id", contactId)));
         if (historial == 0) Exec(c, tx, "DELETE FROM contacts WHERE id = $id", ("$id", contactId));
         else Exec(c, tx, "UPDATE contacts SET active = 0, updated_at = $now WHERE id = $id AND active = 1", ("$now", BaseDeDatos.Ahora()), ("$id", contactId));

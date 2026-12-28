@@ -403,7 +403,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
     }
 
     /// <summary>
-    /// Borra todos los datos del edificio en este PC (directorio, usuarios, visitas, correspondencia y fotos) para
+    /// Borra todos los datos del edificio en este PC (directorio, usuarios, visitas, correspondencia, pases, no autorizados y fotos) para
     /// usarlo en otro edificio. Solo con el PC desvinculado; el programa vuelve a pedir el primer administrador.
     /// Antes se debe guardar una copia (<see cref="Respaldo.Respaldos.CopiaAntesDeBorrar"/>).
     /// </summary>
@@ -414,7 +414,7 @@ public sealed class SincronizacionService(BaseDeDatos db)
         using (var c = db.Abrir())
         using (var tx = c.BeginTransaction())
         {
-            foreach (var t in new[] { "parcel_notices", "parcels", "visits", "visitors", "contacts", "places", "audit_log", "users",
+            foreach (var t in new[] { "blocked_hits", "blocked", "preauths", "parcel_notices", "parcels", "visits", "visitors", "contacts", "places", "audit_log", "users",
                          "rep_log", "sync_changes", "sync_applied", "sync_settings" })
                 Sql.Exec(c, tx, $"DELETE FROM {t}");
             Sql.Exec(c, tx, "DELETE FROM license_state WHERE key IN ('edificio_datos', 'edificio_datos_nombre')");

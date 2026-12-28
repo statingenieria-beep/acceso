@@ -37,8 +37,6 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
     /// <summary>Iteraciones del hash; las pruebas las bajan para ir más rápido.</summary>
     public int Iteraciones { get; init; } = Contrasenas.Iteraciones;
 
-    private static readonly Lazy<string> HuellaFicticia = new(() => Contrasenas.Hash(Tokens.Nuevo()));
-
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FormatoCorreo();
 
@@ -130,7 +128,7 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
             if (!await r.ReadAsync(ct))
             {
                 await r.DisposeAsync();
-                Contrasenas.Verificar(clave, HuellaFicticia.Value); // tiempo similar
+                Contrasenas.Verificar(clave, Contrasenas.Ficticia(Iteraciones)); // tiempo similar
                 throw new ValidationException(Generico);
             }
             id = r.GetGuid(0); hash = r.GetString(1); estado = r.GetString(2);

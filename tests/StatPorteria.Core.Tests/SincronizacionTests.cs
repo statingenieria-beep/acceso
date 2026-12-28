@@ -45,6 +45,25 @@ public class SincronizacionTests : IDisposable
     });
 
     [Fact]
+    public void Borrar_los_datos_del_PC_incluye_pases_y_no_autorizados()
+    {
+        using var t = new TestDb();
+        var dir = new StatPorteria.Core.Directorio.DirectorioService(t.Db, t.Admin);
+        var destino = dir.GuardarDestino(new StatPorteria.Core.Directorio.Place { Kind = StatPorteria.Core.Directorio.PlaceKind.Apartamento, Label = "501" });
+        var hoy = StatPorteria.Core.Visitas.PasesService.HoyColombia();
+        new StatPorteria.Core.Visitas.PasesService(t.Db).Crear(new StatPorteria.Core.Visitas.NuevoPase
+            { PlaceId = destino.Id, Nombres = "Pedro", Desde = hoy, Hasta = hoy, AutorizadoPor = "Rosa" });
+        var lista = new StatPorteria.Core.Visitas.NoAutorizadosService(t.Db);
+        lista.Agregar(new StatPorteria.Core.Visitas.NuevoNoAutorizado { Tipo = StatPorteria.Core.Visitas.TipoBloqueo.Placa, Valor = "ABC123", Motivo = "Prueba" });
+        lista.Revisar(StatPorteria.Core.Visitas.TipoBloqueo.Placa, "ABC123", null, t.Admin, "PC");
+
+        new SincronizacionService(t.Db).BorrarDatosLocales(t.Admin);
+
+        Assert.Empty(lista.Listar());
+        Assert.False(t.Usuarios.HayUsuarios());
+    }
+
+    [Fact]
     public async Task Activa_y_encola_todo_lo_existente()
     {
         Assert.False(_sync.Activado);

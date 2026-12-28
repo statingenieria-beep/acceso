@@ -44,7 +44,7 @@ public sealed partial class UsuariosService(BaseDeDatos db)
         var fila = LeerPorNombre(c, tx, nombre);
         if (fila is null)
         {
-            Contrasenas.Verificar(contrasena ?? "", Contrasenas.Hash("x", 10_000)); // tiempo similar
+            Contrasenas.Verificar(contrasena ?? "", Contrasenas.Ficticia(Iteraciones)); // tiempo similar
             Auditar(c, tx, null, "Ingreso fallido", "Usuario inexistente");
             tx.Commit();
             throw new ValidationException(Generico);
@@ -88,9 +88,11 @@ public sealed partial class UsuariosService(BaseDeDatos db)
         if (string.IsNullOrEmpty(contrasena) || contrasena.Length > 200) throw new ValidationException("Escribe la contraseña.");
         var limpio = TextKeys.Clean(nombre);
         if (limpio.Length is < 3 or > 80 || !limpio.Any(char.IsLetter)) limpio = "Administrador de la cuenta";
-        var hash = Contrasenas.Hash(contrasena, Iteraciones);
         var now = BaseDeDatos.Ahora();
         using var c = db.Abrir();
+        // Si la clave no cambió se conserva su huella: una huella nueva cerraría las sesiones web abiertas.
+        var hash = Sql.Scalar(c, null, "SELECT pass_hash FROM users WHERE username = $u", ("$u", user)) is string actual
+            && Contrasenas.Verificar(contrasena, actual) ? actual : Contrasenas.Hash(contrasena, Iteraciones);
         using var tx = c.BeginTransaction();
         long id;
         if (Sql.Scalar(c, tx, "SELECT id FROM users WHERE username = $u", ("$u", user)) is long existente)
@@ -236,7 +238,7 @@ public sealed partial class UsuariosService(BaseDeDatos db)
             """
             SELECT (SELECT count(*) FROM visits WHERE created_by = $id OR exited_by = $id)
                  + (SELECT count(*) FROM parcels WHERE received_by = $id OR delivered_by = $id)
-                 + (SELECT count(*) FROM parcel_notices WHERE user_id = $id)
+                 + (SELECT count(*) FROM parcel_notices WHERE user_id = $id) + (SELECT count(*) FROM blocked_hits WHERE user_id = $id)
             """, ("$id", id)));
         if (historial == 0)
         {

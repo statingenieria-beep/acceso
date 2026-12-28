@@ -103,7 +103,7 @@ public sealed class Operadores(BaseServidor db)
             if (!await r.ReadAsync(ct))
             {
                 await r.DisposeAsync();
-                Contrasenas.Verificar(clave ?? "", Contrasenas.Hash("x", 10_000)); // tiempo similar
+                Contrasenas.Verificar(clave ?? "", Contrasenas.Ficticia(Iteraciones)); // tiempo similar
                 await db.AuditarAsync(c, tx, null, null, "Ingreso fallido", "Usuario inexistente", ct);
                 await tx.CommitAsync(ct);
                 throw new ValidationException(Generico);

@@ -23,6 +23,7 @@ async function api(metodo, ruta, cuerpo) {
   });
   if (r.status === 401) { mostrar('v-invalido'); throw new Error(''); }
   if (r.status === 204) return null;
+  if (r.status === 429) throw new Error('Hay muchas personas usando la página. Espera un minuto e intenta de nuevo.');
   const datos = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(datos.error || 'No se pudo completar. Intenta de nuevo.');
   return datos;

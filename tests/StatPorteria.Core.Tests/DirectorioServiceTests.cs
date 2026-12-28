@@ -22,6 +22,25 @@ public class DirectorioServiceTests : IDisposable
     });
 
     [Fact]
+    public void Eliminar_un_lugar_contacto_o_usuario_con_pases_o_alertas_lo_oculta_sin_error()
+    {
+        var p = Apto();
+        var ana = Ana(p.Id);
+        var hoy = StatPorteria.Core.Visitas.PasesService.HoyColombia();
+        new StatPorteria.Core.Visitas.PasesService(_t.Db).Crear(new StatPorteria.Core.Visitas.NuevoPase { PlaceId = p.Id, ContactId = ana.Id, Nombres = "Pedro", Desde = hoy, Hasta = hoy, AutorizadoPor = "Ana" });
+        Assert.False(_s.EliminarContacto(ana.Id));
+        Assert.False(_s.EliminarDestino(p.Id));
+        Assert.Empty(_s.ListarDestinos());
+
+        var otro = Apto("B-1");
+        var lista = new StatPorteria.Core.Visitas.NoAutorizadosService(_t.Db);
+        lista.Agregar(new StatPorteria.Core.Visitas.NuevoNoAutorizado { Tipo = StatPorteria.Core.Visitas.TipoBloqueo.Placa, Valor = "ABC123", Motivo = "Prueba", PlaceId = otro.Id });
+        lista.Revisar(StatPorteria.Core.Visitas.TipoBloqueo.Placa, "ABC123", otro.Id, _t.Vigilante, "PC");
+        Assert.False(_s.EliminarDestino(otro.Id));
+        Assert.False(_t.Usuarios.Eliminar(_t.Admin, _t.Vigilante.Id));
+    }
+
+    [Fact]
     public void Crea_y_lista_destinos_y_contactos()
     {
         var p = Apto();

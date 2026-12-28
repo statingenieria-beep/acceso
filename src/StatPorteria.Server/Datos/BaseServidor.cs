@@ -236,6 +236,15 @@ public sealed class BaseServidor(NpgsqlDataSource fuente)
         """
         ALTER TABLE enlaces_residente ADD COLUMN token_cifrado bytea;
         """,
+
+        // 14: velocidad con muchos edificios (cada PC sincroniza cada 15 s y busca por puesto; el inicio de sesión web busca
+        // por usuario) y sesiones web atadas a la contraseña con la que se abrieron: al cambiarla, dejan de servir.
+        """
+        CREATE INDEX ix_datos_edificio_puesto ON datos_edificio (puesto_id, tabla, local_id);
+        CREATE INDEX ix_datos_edificio_usuario ON datos_edificio (lower(datos->>'username')) WHERE tabla = 'users' AND NOT borrado;
+        ALTER TABLE sesiones_edificio ADD COLUMN clave_huella bytea;
+        ALTER TABLE sesiones_edificio_accesos ADD COLUMN clave_huella bytea;
+        """,
     ];
 
     public async Task MigrarAsync(CancellationToken ct = default)

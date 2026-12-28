@@ -62,12 +62,22 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("acceso", ctx => RateLimitPartition.GetFixedWindowLimiter(
         Api.IpCliente(ctx),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = limiteAcceso, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Residentes, visitantes y envío de enlaces: entran con un enlace imposible de adivinar, no con contraseña. Tienen su
+    // propio límite, alto, porque todo un edificio puede salir a internet por la misma dirección.
+    o.AddPolicy(Api.LimiteEnlaces, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        "enlaces:" + Api.IpCliente(ctx),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
 var app = builder.Build();
 
 // Errores de validación → 400 con mensaje en español; el resto → 500 sin detalles internos.
-app.UseExceptionHandler(e => e.Run(async ctx =>
+var manejador = new ExceptionHandlerOptions
+{
+    // Los errores de validación son respuestas normales al usuario: no se anotan como fallas del servidor.
+    SuppressDiagnosticsCallback = e => e.Exception is ValidationException or BadHttpRequestException,
+};
+manejador.ExceptionHandler = async ctx =>
 {
     var error = ctx.Features.Get<IExceptionHandlerFeature>()?.Error;
     (ctx.Response.StatusCode, var mensaje) = error switch
@@ -78,7 +88,8 @@ app.UseExceptionHandler(e => e.Run(async ctx =>
     };
     if (ctx.Response.StatusCode == 500 && app.Environment.IsDevelopment()) mensaje += " " + error;
     await ctx.Response.WriteAsJsonAsync(new { error = mensaje });
-}));
+};
+app.UseExceptionHandler(manejador);
 
 app.Use(async (ctx, next) =>
 {

@@ -198,11 +198,13 @@ internal sealed class MainForm : Form
         _relojSync.Tick += async (_, _) => await SincronizarAhora();
         FormClosed += (_, _) => _relojSync.Dispose();
 
-        // Copia automática del día, en segundo plano para no demorar el inicio.
-        Shown += async (_, _) =>
+        // Copia automática del día, en segundo plano para no demorar. También al cambiar de día con el programa abierto:
+        // en una portería el PC puede pasar semanas sin cerrarse.
+        DateTime? diaDeLaCopia = null;
+        async Task CopiaDelDia()
         {
-            _relojSync.Start();
-            _ = SincronizarAhora();
+            if (diaDeLaCopia == DateTime.Today) return;
+            diaDeLaCopia = DateTime.Today;
             var clave = ObtenerClave();
             if (clave is null) { estadoCopia.Text = "Copia automática no disponible en este PC."; return; }
             try
@@ -214,6 +216,13 @@ internal sealed class MainForm : Form
             {
                 estadoCopia.Text = "No se pudo crear la copia automática: " + ex.Message;
             }
+        }
+        _relojSync.Tick += async (_, _) => await CopiaDelDia();
+        Shown += async (_, _) =>
+        {
+            _relojSync.Start();
+            _ = SincronizarAhora();
+            await CopiaDelDia();
         };
         Ui.Escalar(this);
         // Que quepa en la pantalla: en portátiles o con escalado alto se abre maximizada.

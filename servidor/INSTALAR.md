@@ -57,14 +57,27 @@ Container Manager → **Proyecto → stat-porteria → Contenedor** → clic en 
 ## Copias de seguridad
 
 - El contenedor `copias` guarda cada día `copias/stat-AAAAMMDD.sql.gz`, `copias/nube-AAAAMMDD.tar.gz` (datos de cada edificio) y `copias/clave-maestra.txt`; conserva 30 días.
+- En `copias/fotos` quedan las fotos de los visitantes (cifradas); cada día se agregan solo las nuevas.
 - Configura **Hyper Backup** para copiar la carpeta `docker/stat-porteria/copias` a un disco externo o a la nube.
   Sin una copia fuera del NAS, si el NAS falla se pierde todo.
 - `clave-maestra.txt` protege la firma de las licencias: trátala como una contraseña.
+
+### Restaurar en un servidor nuevo (probado el 28-dic-2026)
+
+Lo hace STAT con soporte técnico; el orden importa:
+
+1. Con el servidor detenido y una base de datos vacía: `gunzip -c stat-AAAAMMDD.sql.gz | psql -U stat -d stat`.
+2. En el volumen de datos (`/datos`): copia `clave-maestra.txt`. Sin ese archivo no se puede leer nada de lo cifrado.
+3. Descomprime `nube-AAAAMMDD.tar.gz` del **mismo día** y deja cada `ID.db` como `/datos/nube/ID/porteria.db`.
+4. Copia lo que hay en `copias/fotos/` dentro de `/datos/nube/`.
+5. El dueño de `/datos` debe ser el usuario del servidor (`chown -R 1654 /datos`). Inicia el servidor y revisa `/salud`.
 
 ## Seguridad
 
 - La base de datos no tiene puertos abiertos; solo el panel (puerto 8090) dentro de tu red.
 - No abras el puerto 8090 en el router. Para acceder desde internet usaremos Cloudflare Tunnel.
+- La red interna del proyecto usa siempre la subred `172.30.0.0/24`. Si activas el cortafuegos de DSM, permite esa subred
+  para que no bloquee el servidor. Si cambias la subred en un proyecto que ya existe: Detener → Acción → Limpiar → Iniciar.
 - Crea tu usuario apenas instales: mientras no exista, cualquiera en tu red podría crearlo.
-- Contraseñas con PBKDF2-SHA256; 5 intentos fallidos bloquean el usuario 5 minutos.
+- Contraseñas con PBKDF2-SHA256; 5 intentos fallidos bloquean 5 minutos.
 - Licencias firmadas digitalmente (ECDSA P-256): el programa de portería detecta cualquier cambio.

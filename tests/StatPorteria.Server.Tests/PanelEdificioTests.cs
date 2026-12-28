@@ -334,7 +334,8 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         var enPc = new PasesService(_db).Buscar(codigo);
         Assert.Equal("79555444", enPc.Documento);
         Assert.Equal("KJH321", enPc.Placa);
-        new PasesService(_db).MarcarUso(enPc.Id);
+        new VisitasService(_db, _adminLocal).RegistrarIngreso(new NuevoIngreso
+            { Nombres = enPc.Nombres, PlaceId = enPc.PlaceId, PaseId = enPc.Id, Autorizador = PasesService.TextoAutorizacion(enPc), AceptoDatos = true });
         Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
         var lista = await r.GetFromJsonAsync<JsonElement>("/api/residente/pases");
         Assert.Equal("Usado", lista[0].GetProperty("estado").GetString());
