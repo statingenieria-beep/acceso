@@ -33,7 +33,7 @@ public static class ApiResidente
 
     public static void MapApiResidente(this WebApplication app)
     {
-        var g = app.MapGroup("/api/residente").RequireRateLimiting("acceso");
+        var g = app.MapGroup("/api/residente").RequireRateLimiting(Api.Api.LimiteEnlaces);
 
         g.MapGet("/yo", async (HttpContext ctx, BaseServidor db, PorteriasNube nube, CancellationToken ct) =>
             await ResidenteAsync(ctx, db, nube, ct) is { } r
@@ -107,14 +107,14 @@ public static class ApiResidente
                 edificio, destino = p.Destino, visitante = p.NombreCompleto, p.Codigo, desde = p.Desde, hasta = p.Hasta,
                 variasVeces = p.VariasVeces, estado = p.Estado(hoy), autorizadoPor = p.AutorizadoPor,
             });
-        }).RequireRateLimiting("acceso");
+        }).RequireRateLimiting(Api.Api.LimiteEnlaces);
 
         app.MapGet("/api/pase/{porteria:guid}/{uid}/qr.svg", async (Guid porteria, string uid, PorteriasNube nube, BaseServidor db, CancellationToken ct) =>
         {
             if (!UidValido(uid) || await EdificioAsync(db, porteria, ct) is null) return Results.NotFound();
             var p = new PasesService(await nube.BaseAsync(porteria, ct)).PorUid(uid);
             return p is null ? Results.NotFound() : Results.Text(Qr(p.Codigo), "image/svg+xml");
-        }).RequireRateLimiting("acceso");
+        }).RequireRateLimiting(Api.Api.LimiteEnlaces);
     }
 
     /// <summary>
@@ -147,7 +147,7 @@ public static class ApiResidente
             var contacto = ContactoPorUid(await nube.BaseAsync(porteria, ct), s.ContactoUid)
                 ?? throw new ValidationException("Esa persona aún no ha llegado al servidor. Espera unos segundos e intenta de nuevo.");
             return Results.Ok(await EnlaceAsync(db, cofre, porteria, contacto, Origen(ctx), nuevo: false, ct));
-        }).RequireRateLimiting("acceso");
+        }).RequireRateLimiting(Api.Api.LimiteEnlaces);
     }
 
     /// <summary>Lo del administrador del edificio (dentro del grupo /api/edificio, ya con sesión).</summary>

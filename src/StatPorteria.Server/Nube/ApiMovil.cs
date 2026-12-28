@@ -225,8 +225,7 @@ public static class ApiMovil
                 if (foto.Length < 3 || foto[0] != 0xFF || foto[1] != 0xD8) throw new ValidationException("La foto debe ser JPG.");
             }
             // Pase preautorizado: se valida otra vez al registrar (pudo usarse o cancelarse mientras tanto).
-            var pases = new PasesService(s.Base);
-            var pase = string.IsNullOrWhiteSpace(n.CodigoPase) ? null : pases.Buscar(n.CodigoPase);
+            var pase = string.IsNullOrWhiteSpace(n.CodigoPase) ? null : new PasesService(s.Base).Buscar(n.CodigoPase);
             // Lista de no autorizados: alerta roja; el vigilante decide y queda anotado el intento.
             if (!n.Confirmado)
             {
@@ -240,8 +239,8 @@ public static class ApiMovil
                 Documento = n.Documento, Nombres = n.Nombres ?? "", Apellidos = n.Apellidos ?? "", PlaceId = n.PlaceId, ContactId = n.ContactId,
                 AutorizoVisitado = pase is null && n.AutorizoVisitado, AceptoDatos = n.AceptoDatos,
                 Autorizador = pase is not null ? PasesService.TextoAutorizacion(pase) : n.Autorizador, ConVehiculo = n.ConVehiculo, Placa = n.Placa, FotoJpg = foto,
+                PaseId = pase?.Id,
             });
-            if (pase is not null) pases.MarcarUso(pase.Id);
             return Results.Ok(new { v.Id, visitante = v.NombreCompleto, v.Destino });
         });
 

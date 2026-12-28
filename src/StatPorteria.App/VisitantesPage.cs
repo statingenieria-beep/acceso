@@ -511,10 +511,9 @@ internal sealed class VisitantesPage : UserControl
         if (!Ui.Try(this, () => alertas = _noAutorizados.RevisarIngreso(_cedula.Text, _vehiculo.Checked ? _placa.Text : null, destino.Id,
                 _usuario, _visitas.Porteria, registrar: true))) return;
         if (alertas.Count > 0 && !AlertaNoAutorizado(alertas, preguntar: true)) return;
-        if (_pase is { } pase) ingreso = ingreso with { AutorizoVisitado = false, Autorizador = PasesService.TextoAutorizacion(pase) };
+        if (_pase is { } pase) ingreso = ingreso with { PaseId = pase.Id, AutorizoVisitado = false, Autorizador = PasesService.TextoAutorizacion(pase) };
         Visita? v = null;
         if (!Ui.Try(this, () => v = _visitas.RegistrarIngreso(ingreso)) || v is null) return;
-        if (_pase is { } usado) Ui.Try(this, () => _pases.MarcarUso(usado.Id));
 
         Cerrar();
         _buscarCedula.Text = "";

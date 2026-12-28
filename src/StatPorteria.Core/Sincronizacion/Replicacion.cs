@@ -17,7 +17,7 @@ public sealed record CambioUid(string Tabla, string Anterior, string Nuevo);
 /// internet y se pone al día subiendo y bajando registros por uid. La misma lógica aplica en los dos lados:
 /// <list type="bullet">
 /// <item>Directorio, usuarios y visitantes: gana el cambio más reciente (updated_at).</item>
-/// <item>Visitas y correspondencia: la salida o la entrega, una vez registradas, no se deshacen.</item>
+/// <item>Visitas y correspondencia: la salida o la entrega, una vez registradas, no se deshacen; de dos, vale la primera.</item>
 /// <item>Si llega algo que ya existe con otro uid (el mismo apartamento, usuario o cédula creado en dos porterías),
 /// en el servidor se une al que ya estaba y se avisa el cambio de uid; en el PC el registro local toma el uid del servidor.</item>
 /// </list>
@@ -127,7 +127,7 @@ public sealed class Replicacion(BaseDeDatos db)
             "visitors" => Uno(c, "SELECT doc_enc, given_names, family_names, created_at, updated_at FROM visitors WHERE uid = $u", uid),
             "visits" => Uno(c,
                 """
-                SELECT vr.uid AS visitor, v.doc_enc, v.given_names, v.family_names, p.uid AS place, x.uid AS contact,
+                SELECT vr.uid AS visitor, v.doc_enc, v.given_names, v.family_names, p.uid AS place, p.label AS place_label, p.kind AS place_kind, x.uid AS contact,
                        v.authorized_by, v.host_authorized, v.plate, v.photo, v.is_test, v.entered_at, v.exited_at,
                        cu.uid AS created_by, eu.uid AS exited_by, v.data_consent, v.entry_gate, v.exit_gate
                 FROM visits v
@@ -140,7 +140,7 @@ public sealed class Replicacion(BaseDeDatos db)
                 """, uid),
             "parcels" => Uno(c,
                 """
-                SELECT p.uid AS place, x.uid AS contact, e.addressee, e.sender, e.description, e.guide, e.is_test, e.received_at,
+                SELECT p.uid AS place, p.label AS place_label, p.kind AS place_kind, x.uid AS contact, e.addressee, e.sender, e.description, e.guide, e.is_test, e.received_at,
                        e.delivered_at, e.delivered_to, ru.uid AS received_by, du.uid AS delivered_by
                 FROM parcels e
                 JOIN places p ON p.id = e.place_id
@@ -324,14 +324,15 @@ public sealed class Replicacion(BaseDeDatos db)
         catch (SqliteException e) when (e.SqliteErrorCode == 19)
         {
             // Tiene referencias en esta portería: se conserva, pero desactivado (un usuario eliminado no debe poder entrar).
+            // La fecha cambia para que las demás porterías reconozcan que es un cambio nuevo y también lo desactiven.
             var sql = tabla switch
             {
-                "users" => "UPDATE users SET active = 0, deleted = 1 WHERE id = $id",
-                "places" or "contacts" or "blocked" => $"UPDATE {tabla} SET active = 0 WHERE id = $id",
-                "preauths" => "UPDATE preauths SET cancelled = 1 WHERE id = $id",
+                "users" => "UPDATE users SET active = 0, deleted = 1, updated_at = $now WHERE id = $id",
+                "places" or "contacts" or "blocked" => $"UPDATE {tabla} SET active = 0, updated_at = $now WHERE id = $id",
+                "preauths" => "UPDATE preauths SET cancelled = 1, updated_at = $now WHERE id = $id",
                 _ => null,
             };
-            if (sql is not null) Sql.Exec(c, tx, sql, ("$id", id));
+            if (sql is not null) Sql.Exec(c, tx, sql, ("$id", id), ("$now", BaseDeDatos.Ahora()));
         }
     }
 
@@ -465,14 +466,47 @@ public sealed class Replicacion(BaseDeDatos db)
         return final;
     }
 
+    /// <summary>
+    /// Destino de una visita o un envío. Si otra portería lo eliminó mientras esta estaba sin conexión, se vuelve a crear
+    /// inactivo: el registro de lo que pasó en portería nunca se pierde y el lugar sigue sin aparecer en el directorio.
+    /// </summary>
+    private static long DestinoDelRegistro(SqliteConnection c, SqliteTransaction tx, Lector d)
+    {
+        if (d.Ref("place", "places") is long id) return id;
+        var uid = d.Texto("place");
+        if (!EsUid(uid)) throw new InvalidOperationException("Registro sin destino.");
+        var label = d.Texto("place_label") ?? "Lugar eliminado";
+        return (long)Sql.Scalar(c, tx,
+            """
+            INSERT INTO places(uid, kind, label, label_key, active, created_at, updated_at)
+            VALUES ($uid, $k, $l, $key, 0, $now, $now) RETURNING id
+            """,
+            ("$uid", uid), ("$k", d.Num("place_kind") == 2 ? 2 : 1), ("$l", label), ("$key", TextKeys.Key(label)), ("$now", BaseDeDatos.Ahora()))!;
+    }
+
+    /// <summary>Igual para el destinatario de un envío que ya no está en el directorio.</summary>
+    private static long DestinatarioEliminado(SqliteConnection c, SqliteTransaction tx, Lector d, long place)
+    {
+        var uid = d.Texto("contact");
+        if (!EsUid(uid)) throw new InvalidOperationException("Envío sin destinatario.");
+        var nombre = d.Texto("addressee") is { Length: > 0 } a ? a : "Contacto eliminado";
+        return (long)Sql.Scalar(c, tx,
+            """
+            INSERT INTO contacts(uid, place_id, kind, full_name, name_key, phone, active, created_at, updated_at)
+            VALUES ($uid, $p, 1, $n, $key, '', 0, $now, $now) RETURNING id
+            """,
+            ("$uid", uid), ("$p", place), ("$n", nombre), ("$key", TextKeys.Key(nombre)), ("$now", BaseDeDatos.Ahora()))!;
+    }
+
     private string Visita(SqliteConnection c, SqliteTransaction tx, string uid, Lector d, List<string> fotosNuevas)
     {
         var salida = d.Texto("exited_at");
         if (Id(c, tx, "visits", uid) is long id)
         {
-            // La salida, una vez registrada en cualquier portería, no se deshace.
+            // La salida, una vez registrada en cualquier portería, no se deshace. Si dos la registraron sin conexión, vale la
+            // primera: así todas las porterías quedan con la misma hora.
             if (salida is not null)
-                Sql.Exec(c, tx, "UPDATE visits SET exited_at = $s, exited_by = $u, exit_gate = $g WHERE id = $id AND exited_at IS NULL",
+                Sql.Exec(c, tx, "UPDATE visits SET exited_at = $s, exited_by = $u, exit_gate = $g WHERE id = $id AND (exited_at IS NULL OR exited_at > $s)",
                     ("$s", salida), ("$u", d.Ref("exited_by", "users")), ("$g", d.Texto("exit_gate")), ("$id", id));
             if (d.Num("data_consent") == 1) Sql.Exec(c, tx, "UPDATE visits SET data_consent = 1 WHERE id = $id AND data_consent = 0", ("$id", id));
             if (Sql.Scalar(c, tx, "SELECT photo FROM visits WHERE id = $id", ("$id", id)) is null && GuardarFoto(d, fotosNuevas) is { } nueva)
@@ -480,7 +514,7 @@ public sealed class Replicacion(BaseDeDatos db)
             return uid;
         }
 
-        var place = d.Ref("place", "places") ?? throw new InvalidOperationException("Visita sin destino.");
+        var place = DestinoDelRegistro(c, tx, d);
         var doc = ReglasVisita.Documento(d.Texto("documento"));
         var huella = doc is null ? null : db.Cifrador.Huella(doc);
         var entrada = d.Texto("entered_at") ?? BaseDeDatos.Ahora();
@@ -542,12 +576,12 @@ public sealed class Replicacion(BaseDeDatos db)
         {
             // La entrega, una vez registrada, no se deshace.
             if (entrega is not null)
-                Sql.Exec(c, tx, "UPDATE parcels SET delivered_at = $e, delivered_to = $t, delivered_by = $u WHERE id = $id AND delivered_at IS NULL",
+                Sql.Exec(c, tx, "UPDATE parcels SET delivered_at = $e, delivered_to = $t, delivered_by = $u WHERE id = $id AND (delivered_at IS NULL OR delivered_at > $e)",
                     ("$e", entrega), ("$t", d.Texto("delivered_to")), ("$u", d.Ref("delivered_by", "users")), ("$id", id));
             return uid;
         }
-        var place = d.Ref("place", "places") ?? throw new InvalidOperationException("Envío sin destino.");
-        var contact = d.Ref("contact", "contacts") ?? throw new InvalidOperationException("Envío sin destinatario.");
+        var place = DestinoDelRegistro(c, tx, d);
+        var contact = d.Ref("contact", "contacts") ?? DestinatarioEliminado(c, tx, d, place);
         var label = Sql.Scalar(c, tx, "SELECT label FROM places WHERE id = $id", ("$id", place)) as string;
         var addressee = d.Texto("addressee") ?? "";
         Sql.Exec(c, tx,

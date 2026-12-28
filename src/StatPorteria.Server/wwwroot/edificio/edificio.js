@@ -13,6 +13,7 @@ async function api(metodo, ruta, cuerpo) {
   const r = await fetch(BASE + ruta, opciones);
   if (r.status === 401 && ruta !== '/sesion') { mostrarLogin(); throw new Error('Inicia sesión.'); }
   if (r.status === 204) return null;
+  if (r.status === 429) throw new Error('Demasiados intentos. Espera un minuto.');
   const datos = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(datos.error || 'No se pudo completar la operación.');
   return datos;
@@ -393,14 +394,12 @@ function pintarCambios() {
 
 async function enviarCambio(ruta, cuerpo) {
   await api('POST', ruta, cuerpo);
-  cambios = await api('GET', '/cambios');
-  pintarCambios();
+  await cargarDirectorio();
 }
 
 async function eliminar(tipo, id, pregunta) {
   if (!window.confirm(pregunta)) return;
   await enviarCambio(`/${tipo}/${id}/eliminar`);
-  await cargarDirectorio();
 }
 
 // ---------- Formularios del directorio ----------

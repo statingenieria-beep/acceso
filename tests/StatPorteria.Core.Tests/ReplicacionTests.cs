@@ -63,6 +63,58 @@ public class ReplicacionTests : IDisposable
         AutorizoVisitado = true, FotoJpg = Jpg,
     };
 
+    private static void Entrar(TestDb pc, Pase p) => new VisitasService(pc.Db, pc.Vigilante).RegistrarIngreso(new NuevoIngreso
+        { Nombres = p.Nombres, Apellidos = p.Apellidos, PlaceId = p.PlaceId, PaseId = p.Id, Autorizador = PasesService.TextoAutorizacion(p), AceptoDatos = true });
+
+    [Fact]
+    public void Una_visita_y_un_paquete_no_se_pierden_si_otra_porteria_elimino_el_lugar()
+    {
+        var dir1 = new DirectorioService(_pc1.Db, _pc1.Admin);
+        var place = dir1.GuardarDestino(new Place { Kind = PlaceKind.Oficina, Label = "902" });
+        var contacto = dir1.GuardarContacto(new Contact { PlaceId = place.Id, Kind = ContactKind.Residente, FullName = "Rosa Díaz", Phone = "3001112233" });
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+
+        // El PC2 lo elimina y sincroniza; el PC1, sin conexión, alcanzó a registrar una visita y un paquete.
+        var dir2 = new DirectorioService(_pc2.Db, _pc2.Admin);
+        dir2.EliminarDestino(dir2.ListarDestinos().Single(p => p.Label == "902").Id);
+        new VisitasService(_pc1.Db, _pc1.Vigilante).RegistrarIngreso(new NuevoIngreso { Nombres = "Carlos", PlaceId = place.Id, Autorizador = "Rosa", AceptoDatos = true });
+        new CorrespondenciaService(_pc1.Db, _pc1.Vigilante).Recibir(new NuevaCorrespondencia { PlaceId = place.Id, ContactId = contacto.Id, Descripcion = "Caja" });
+        Sincronizar(_pc2.Db);
+        for (var i = 0; i < 2; i++) { Sincronizar(_pc1.Db); Sincronizar(_pc2.Db); }
+
+        foreach (var pc in new[] { _central, _pc1, _pc2 })
+        {
+            Assert.Contains("902", new VisitasService(pc.Db, pc.Admin).Listar(new FiltroVisitas()).Single(v => v.Nombres == "Carlos").Destino);
+            Assert.Equal("Rosa Díaz", new CorrespondenciaService(pc.Db, pc.Admin).Listar(new FiltroEnvios()).Single(e => e.Descripcion == "Caja").Destinatario);
+            Assert.DoesNotContain(new DirectorioService(pc.Db, pc.Admin).ListarDestinos(), p => p.Label == "902");
+        }
+    }
+
+    [Fact]
+    public void Si_dos_porterias_registran_la_misma_salida_todas_quedan_con_la_primera()
+    {
+        var place = new DirectorioService(_pc1.Db, _pc1.Admin).GuardarDestino(new Place { Kind = PlaceKind.Apartamento, Label = "901" });
+        var v1 = new VisitasService(_pc1.Db, _pc1.Vigilante) { Porteria = "PC1" };
+        v1.RegistrarIngreso(new NuevoIngreso { Nombres = "Carlos", PlaceId = place.Id, Autorizador = "Ana", AceptoDatos = true });
+        Sincronizar(_pc1.Db);
+        Sincronizar(_pc2.Db);
+
+        // Sin conexión, las dos registran la salida: primero el PC2 y luego el PC1, que sincroniza antes.
+        var v2 = new VisitasService(_pc2.Db, _pc2.Vigilante) { Porteria = "PC2" };
+        var primera = v2.RegistrarSalida(v2.Listar(new FiltroVisitas { SoloDentro = true }).Single().Id).Salida;
+        Thread.Sleep(20);
+        v1.RegistrarSalida(v1.Listar(new FiltroVisitas { SoloDentro = true }).Single().Id);
+        for (var i = 0; i < 2; i++) { Sincronizar(_pc1.Db); Sincronizar(_pc2.Db); }
+
+        foreach (var pc in new[] { _pc1, _pc2, _central })
+        {
+            var v = new VisitasService(pc.Db, pc.Admin).Listar(new FiltroVisitas()).Single(x => x.Nombres == "Carlos");
+            Assert.Equal(primera, v.Salida);
+            Assert.Equal("PC2", v.PorteriaSalida);
+        }
+    }
+
     [Fact]
     public void Entra_por_una_porteria_y_sale_por_otra()
     {
@@ -239,7 +291,7 @@ public class ReplicacionTests : IDisposable
         Assert.Equal("ABC123", enPc1.Placa);
         Assert.Equal("Torre A - 0203", enPc1.Destino);
 
-        new PasesService(_pc1.Db).MarcarUso(enPc1.Id);
+        Entrar(_pc1, enPc1);
         Sincronizar(_pc1.Db);
         Sincronizar(_pc2.Db);
         Assert.Equal(1, central.PorUid(pase.Uid)!.Usos);
@@ -253,7 +305,7 @@ public class ReplicacionTests : IDisposable
         });
         Sincronizar(_pc2.Db);
         var p2 = new PasesService(_pc2.Db);
-        p2.MarcarUso(p2.Buscar(varias.Codigo).Id);
+        Entrar(_pc2, p2.Buscar(varias.Codigo));
         Assert.NotNull(p2.Buscar(varias.Codigo)); // sirve otra vez
         central.Cancelar(aptoC.Id, varias.Uid);
         Sincronizar(_pc2.Db);

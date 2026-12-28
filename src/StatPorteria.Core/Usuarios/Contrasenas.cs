@@ -15,6 +15,13 @@ public static class Contrasenas
         return $"pbkdf2-sha256${iteraciones}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
     }
 
+    /// <summary>
+    /// Huella que no corresponde a ninguna contraseña. Verificar contra ella cuando el usuario no existe hace que la
+    /// respuesta tarde lo mismo, y así no se puede averiguar qué usuarios existen.
+    /// </summary>
+    public static string Ficticia(int iteraciones = Iteraciones) =>
+        $"pbkdf2-sha256${iteraciones}${Convert.ToBase64String(new byte[16])}${Convert.ToBase64String(new byte[32])}";
+
     public static bool Verificar(string contrasena, string almacenado)
     {
         var partes = almacenado.Split('$');

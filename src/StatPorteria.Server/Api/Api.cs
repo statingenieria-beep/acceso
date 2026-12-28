@@ -25,6 +25,7 @@ public static class Api
 {
     private const string ClaveOperador = "stat.operador";
     public const string CabeceraCsrf = "X-Stat";
+    public const string LimiteEnlaces = "enlaces";
 
     public static string Version { get; } =
         typeof(Api).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "1.0.0";

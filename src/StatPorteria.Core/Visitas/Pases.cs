@@ -175,12 +175,20 @@ public sealed class PasesService(BaseDeDatos db)
         return pase;
     }
 
-    /// <summary>El visitante entró con el pase: suma un uso.</summary>
-    public void MarcarUso(long id)
+    /// <summary>
+    /// El visitante entra con el pase: suma un uso dentro de la misma transacción del ingreso. Así, si dos porterías leen
+    /// el mismo pase de una sola vez a la vez, solo entra uno; y si el ingreso no se registra, el pase no se gasta.
+    /// </summary>
+    internal static void Usar(SqliteConnection c, SqliteTransaction tx, long id, long placeId, DateTime ahoraUtc)
     {
-        using var c = db.Abrir();
-        Sql.Exec(c, null, "UPDATE preauths SET uses = uses + 1, last_used_at = $now, updated_at = $now WHERE id = $id",
-            ("$now", BaseDeDatos.Ahora()), ("$id", id));
+        if (Sql.Scalar(c, tx, "SELECT place_id FROM preauths WHERE id = $id", ("$id", id)) is long destino && destino != placeId)
+            throw new ValidationException("Ese pase es para otro apartamento u oficina.");
+        var n = Sql.Exec(c, tx,
+            """
+            UPDATE preauths SET uses = uses + 1, last_used_at = $now, updated_at = $now
+            WHERE id = $id AND cancelled = 0 AND (multi = 1 OR uses = 0)
+            """, ("$now", ahoraUtc.ToString("O")), ("$id", id));
+        if (n == 0) throw new ValidationException("Ese pase ya se usó o fue cancelado.");
     }
 
     /// <summary>Texto con el que el ingreso queda autorizado por el pase.</summary>

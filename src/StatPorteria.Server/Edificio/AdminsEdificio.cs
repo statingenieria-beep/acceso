@@ -29,33 +29,51 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
     public static readonly TimeSpan DuracionSesion = TimeSpan.FromHours(8);
     private const string Generico = "Usuario o contraseña incorrectos.";
 
-    // Para que la respuesta tarde lo mismo exista o no el usuario.
-    private static readonly Lazy<string> HuellaFicticia = new(() => Contrasenas.Hash(Tokens.Nuevo()));
+    // El mismo usuario (p. ej. "admin") puede existir en muchos edificios, y comprobar la clave en cada uno es costoso a
+    // propósito: se atiende un inicio de sesión a la vez, repartido en los procesadores, para no detener las porterías.
+    private static readonly SemaphoreSlim Comprobando = new(1, 1);
+    private const int MaximoCandidatos = 500;
+
+    /// <summary>Intentos fallidos de un usuario desde todas las direcciones antes de bloquearlo para todos.</summary>
+    public const int IntentosTotales = 50;
 
     private sealed record Candidato(Guid EdificioId, string Edificio, Guid PuestoId, long Id, string Usuario, string Nombre,
         int Rol, bool Activo, bool DebeCambiar, string Hash);
 
-    public async Task<(AdminEdificio Admin, string Token)> IniciarSesionAsync(string? usuario, string? clave, CancellationToken ct = default)
+    public async Task<(AdminEdificio Admin, string Token)> IniciarSesionAsync(string? usuario, string? clave, string ip, CancellationToken ct = default)
     {
         var user = TextKeys.Clean(usuario);
         if (user.Length is 0 or > 60 || string.IsNullOrEmpty(clave) || clave.Length > 200) throw new ValidationException(Generico);
-        var llave = "edificio:" + user.ToLowerInvariant();
+        // Se bloquea el usuario para la dirección que falla (no para todos: cualquiera podría dejar por fuera a los
+        // administradores con solo escribir mal su clave), y para todos si los fallos vienen de muchas direcciones.
+        var llaveTotal = "edificio:" + user.ToLowerInvariant();
+        var llave = llaveTotal + "|" + ip;
 
         await using var c = await db.AbrirAsync(ct);
-        if (await BloqueadoAsync(c, llave, ct))
+        if (await BloqueadoAsync(c, llave, ct) || await BloqueadoAsync(c, llaveTotal, ct))
             throw new ValidationException("Demasiados intentos fallidos. Espera 5 minutos e intenta de nuevo.");
 
         var candidatos = await CandidatosAsync(c, user, ct);
-        if (candidatos.Count == 0) Contrasenas.Verificar(clave, HuellaFicticia.Value);
+        // Para que la respuesta tarde parecido exista o no el usuario.
+        if (candidatos.Count == 0) Contrasenas.Verificar(clave, Contrasenas.Ficticia());
         // El mismo usuario puede existir en varios edificios: entra a todos donde la contraseña coincide.
-        var aciertos = candidatos.Where(x => x.Activo && Contrasenas.Verificar(clave, x.Hash)).ToList();
+        List<Candidato> aciertos;
+        await Comprobando.WaitAsync(ct);
+        try
+        {
+            aciertos = candidatos.AsParallel().AsOrdered().WithCancellation(ct)
+                .Where(x => x.Activo && Contrasenas.Verificar(clave, x.Hash)).ToList();
+        }
+        finally { Comprobando.Release(); }
 
         if (aciertos.Count == 0)
         {
-            await FalloAsync(c, llave, ct);
+            await FalloAsync(c, llave, Operadores.IntentosAntesDeBloquear, ct);
+            await FalloAsync(c, llaveTotal, IntentosTotales, ct);
             throw new ValidationException(Generico);
         }
         await LimpiarAsync(c, llave, ct);
+        await LimpiarAsync(c, llaveTotal, ct);
         var validos = aciertos.Where(x => x.Rol == (int)Rol.Administrador && !x.DebeCambiar).DistinctBy(x => x.PuestoId).ToList();
         if (validos.Count == 0)
             throw new ValidationException(aciertos.Any(x => x.Rol == (int)Rol.Administrador)
@@ -65,23 +83,25 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
 
         var token = Tokens.Nuevo();
         await using (var ins = new NpgsqlCommand(
-            "INSERT INTO sesiones_edificio(token_hash, edificio_id, puesto_id, usuario_local, expira) VALUES ($1, $2, $3, $4, $5)", c))
+            "INSERT INTO sesiones_edificio(token_hash, edificio_id, puesto_id, usuario_local, expira, clave_huella) VALUES ($1, $2, $3, $4, $5, $6)", c))
         {
             ins.Parameters.AddWithValue(Tokens.Hash(token));
             ins.Parameters.AddWithValue(acierto.EdificioId);
             ins.Parameters.AddWithValue(acierto.PuestoId);
             ins.Parameters.AddWithValue(acierto.Id);
             ins.Parameters.AddWithValue(DateTime.UtcNow + DuracionSesion);
+            ins.Parameters.AddWithValue(Tokens.Hash(acierto.Hash));
             await ins.ExecuteNonQueryAsync(ct);
         }
         foreach (var v in validos)
         {
             await using var acc = new NpgsqlCommand(
-                "INSERT INTO sesiones_edificio_accesos(token_hash, edificio_id, puesto_id, usuario_local) VALUES ($1, $2, $3, $4)", c);
+                "INSERT INTO sesiones_edificio_accesos(token_hash, edificio_id, puesto_id, usuario_local, clave_huella) VALUES ($1, $2, $3, $4, $5)", c);
             acc.Parameters.AddWithValue(Tokens.Hash(token));
             acc.Parameters.AddWithValue(v.EdificioId);
             acc.Parameters.AddWithValue(v.PuestoId);
             acc.Parameters.AddWithValue(v.Id);
+            acc.Parameters.AddWithValue(Tokens.Hash(v.Hash));
             await acc.ExecuteNonQueryAsync(ct);
         }
         foreach (var e in validos.DistinctBy(x => x.EdificioId))
@@ -99,7 +119,7 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         await using var c = await db.AbrirAsync(ct);
         await using var q = new NpgsqlCommand(
             """
-            SELECT s.edificio_id, e.nombre, s.puesto_id, s.usuario_local, d.datos, a.correo, a.nombre
+            SELECT s.edificio_id, e.nombre, s.puesto_id, s.usuario_local, d.datos, a.correo, a.nombre, s.clave_huella, a.pass_hash
             FROM sesiones_edificio s
             JOIN edificios e ON e.id = s.edificio_id AND e.activo
             JOIN puestos p ON p.id = s.puesto_id AND p.activo
@@ -115,6 +135,8 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         if (!await r.ReadAsync(ct)) return null;
         var u = Leer(r.GetGuid(0), r.GetString(1), r.GetGuid(2), r.GetInt64(3), r.GetString(4));
         if (u is null || !u.Activo || u.Rol != (int)Rol.Administrador) return null;
+        // La sesión vale mientras no cambie la contraseña con la que se abrió (la del usuario o la de la cuenta).
+        if (!r.IsDBNull(7) && !((byte[])r[7]).AsSpan().SequenceEqual(Tokens.Hash(r.IsDBNull(8) ? u.Hash : r.GetString(8)))) return null;
         // Entró el dueño de la cuenta: los cambios del directorio se aplican en el PC a nombre de un administrador de la
         // portería, pero en el panel y en la actividad aparece el correo de la cuenta.
         if (!r.IsDBNull(5)) return new AdminEdificio(u.EdificioId, u.Edificio, u.PuestoId, u.Id, r.GetString(5), r.GetString(6), DesdeCuenta: true);
@@ -129,14 +151,15 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
     {
         await using var c = await db.AbrirAsync(ct);
         var porterias = new List<Candidato>();
-        bool hayEdificio;
-        await using (var e = new NpgsqlCommand("SELECT 1 FROM edificios WHERE id = $1 AND cuenta_id = $2 AND activo", c))
+        string? claveCuenta;
+        await using (var e = new NpgsqlCommand(
+            "SELECT a.pass_hash FROM edificios e JOIN cuentas a ON a.id = e.cuenta_id WHERE e.id = $1 AND e.cuenta_id = $2 AND e.activo", c))
         {
             e.Parameters.AddWithValue(edificioId);
             e.Parameters.AddWithValue(cuentaId);
-            hayEdificio = await e.ExecuteScalarAsync(ct) is not null;
+            claveCuenta = await e.ExecuteScalarAsync(ct) as string;
         }
-        if (!hayEdificio) throw new ValidationException("Ese edificio no es de tu cuenta.");
+        if (claveCuenta is null) throw new ValidationException("Ese edificio no es de tu cuenta.");
 
         await using (var q = new NpgsqlCommand(
             """
@@ -163,7 +186,7 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
 
         var token = Tokens.Nuevo();
         await using (var ins = new NpgsqlCommand(
-            "INSERT INTO sesiones_edificio(token_hash, edificio_id, puesto_id, usuario_local, expira, cuenta_id) VALUES ($1, $2, $3, $4, $5, $6)", c))
+            "INSERT INTO sesiones_edificio(token_hash, edificio_id, puesto_id, usuario_local, expira, cuenta_id, clave_huella) VALUES ($1, $2, $3, $4, $5, $6, $7)", c))
         {
             ins.Parameters.AddWithValue(Tokens.Hash(token));
             ins.Parameters.AddWithValue(acierto.EdificioId);
@@ -171,6 +194,7 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
             ins.Parameters.AddWithValue(acierto.Id);
             ins.Parameters.AddWithValue(DateTime.UtcNow + DuracionSesion);
             ins.Parameters.AddWithValue(cuentaId);
+            ins.Parameters.AddWithValue(Tokens.Hash(claveCuenta));
             await ins.ExecuteNonQueryAsync(ct);
         }
         foreach (var v in validos)
@@ -222,7 +246,8 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
             }
             await using var u = new NpgsqlCommand(
                 """
-                UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local
+                UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local,
+                       clave_huella = coalesce(a.clave_huella, s.clave_huella)
                 FROM sesiones_edificio_accesos a
                 WHERE s.token_hash = $1 AND a.token_hash = s.token_hash AND a.puesto_id = $2
                 """, c);
@@ -236,7 +261,8 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         await using (var c = await db.AbrirAsync(ct))
         await using (var v = new NpgsqlCommand(
             """
-            UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local
+            UPDATE sesiones_edificio s SET edificio_id = a.edificio_id, puesto_id = a.puesto_id, usuario_local = a.usuario_local,
+                       clave_huella = coalesce(a.clave_huella, s.clave_huella)
             FROM sesiones_edificio_accesos a
             WHERE s.token_hash = $1 AND a.token_hash = s.token_hash AND a.puesto_id = $2
             """, c))
@@ -268,10 +294,11 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
             JOIN licencias l ON l.id = p.licencia_id AND l.estado = 'activa' AND l.vence >= $2
             WHERE d.tabla = 'users' AND NOT d.borrado AND lower(d.datos->>'username') = lower($1)
             ORDER BY p.ultima_sync DESC NULLS LAST
-            LIMIT 20
+            LIMIT $3
             """, c);
         q.Parameters.AddWithValue(usuario);
         q.Parameters.AddWithValue(licencias.Hoy());
+        q.Parameters.AddWithValue(MaximoCandidatos);
         await using var r = await q.ExecuteReaderAsync(ct);
         var lista = new List<Candidato>();
         while (await r.ReadAsync(ct))
@@ -299,7 +326,7 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
         return await q.ExecuteScalarAsync(ct) is true;
     }
 
-    private static async Task FalloAsync(NpgsqlConnection c, string llave, CancellationToken ct)
+    private static async Task FalloAsync(NpgsqlConnection c, string llave, int maximo, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand(
             """
@@ -312,7 +339,7 @@ public sealed class AdminsEdificio(BaseServidor db, LicenciasService licencias)
                     ELSE intentos_web.bloqueado_hasta END
             """, c);
         cmd.Parameters.AddWithValue(llave);
-        cmd.Parameters.AddWithValue(Operadores.IntentosAntesDeBloquear);
+        cmd.Parameters.AddWithValue(maximo);
         cmd.Parameters.AddWithValue(Operadores.TiempoBloqueo);
         await cmd.ExecuteNonQueryAsync(ct);
     }

@@ -37,6 +37,7 @@ services:
 
   # Copia diaria en la carpeta "copias" (conserva 30 días): la base de datos, la clave del servidor y los datos de
   # cada edificio (visitas, correspondencia, directorio), que el servidor empaqueta cada día en nube-AAAAMMDD.tar.gz.
+  # Las fotos de los visitantes (cifradas) van en copias/fotos: cada día se agregan solo las nuevas.
   copias:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -55,6 +56,8 @@ services:
         do pg_dump -h db -U stat -d stat | gzip > /copias/stat-`date +%Y%m%d`.sql.gz;
         cp /datos/clave-maestra.txt /copias/clave-maestra.txt 2>/dev/null;
         cp /datos/copias-nube/nube-*.tar.gz /copias/ 2>/dev/null;
+        mkdir -p /copias/fotos;
+        (cd /datos/nube && find . -type d -name Fotos -exec cp -ru --parents {} /copias/fotos/ ';') 2>/dev/null;
         ls -1t /copias/stat-*.sql.gz | tail -n +31 | xargs -r rm -f;
         ls -1t /copias/nube-*.tar.gz 2>/dev/null | tail -n +31 | xargs -r rm -f;
         sleep 86400;

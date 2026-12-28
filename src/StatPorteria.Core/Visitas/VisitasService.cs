@@ -78,6 +78,8 @@ public sealed class VisitasService
             autorizo = ReglasVisita.Autorizador(n.Autorizador);
         }
 
+        if (n.PaseId is long paseId) PasesService.Usar(c, tx, paseId, place.Id, ahora);
+
         long? visitorId = null;
         string? huella = null, mascara = null, cifrado = null;
         if (doc is not null)

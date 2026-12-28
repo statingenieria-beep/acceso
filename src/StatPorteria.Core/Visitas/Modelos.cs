@@ -18,6 +18,8 @@ public sealed record NuevoIngreso
     public string? Placa { get; init; }
     /// <summary>Foto ya reducida a JPG (la interfaz la prepara).</summary>
     public byte[]? FotoJpg { get; init; }
+    /// <summary>Pase preautorizado con el que entra: se gasta junto con el ingreso.</summary>
+    public long? PaseId { get; init; }
     public bool EsPrueba { get; init; }
 }
 
