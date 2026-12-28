@@ -76,6 +76,8 @@ Lo hace STAT con soporte técnico; el orden importa:
 
 - La base de datos no tiene puertos abiertos; solo el panel (puerto 8090) dentro de tu red.
 - No abras el puerto 8090 en el router. Para acceder desde internet usaremos Cloudflare Tunnel.
+- La red interna del proyecto usa siempre la subred `172.30.0.0/24`. Si activas el cortafuegos de DSM, permite esa subred
+  para que no bloquee el servidor. Si cambias la subred en un proyecto que ya existe: Detener → Acción → Limpiar → Iniciar.
 - Crea tu usuario apenas instales: mientras no exista, cualquiera en tu red podría crearlo.
 - Contraseñas con PBKDF2-SHA256; 5 intentos fallidos bloquean 5 minutos.
 - Licencias firmadas digitalmente (ECDSA P-256): el programa de portería detecta cualquier cambio.

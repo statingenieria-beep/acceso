@@ -66,3 +66,10 @@ services:
 volumes:
   datos-postgres:
   datos-servidor:
+
+# Subred fija: el cortafuegos del NAS tiene una regla que permite 172.30.0.0/24. Si cambia aquí, cambia también la regla.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
