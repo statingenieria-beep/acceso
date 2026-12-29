@@ -224,6 +224,98 @@ public sealed class PanelEdificioTests(ServidorFixture f) : IDisposable
         Assert.Contains(nuevo.EnumerateArray(), p => p.GetProperty("destino").GetString() == "Oficina 301");
     }
 
+    private static async Task<(HttpStatusCode Estado, JsonElement Datos)> ImportarAsync(HttpClient c, byte[] archivo, bool aplicar)
+    {
+        var r = await c.PostAsync($"/api/edificio/directorio/importar?aplicar={(aplicar ? "true" : "false")}", new ByteArrayContent(archivo));
+        return (r.StatusCode, await r.Content.ReadFromJsonAsync<JsonElement>());
+    }
+
+    private static byte[] Llenar(byte[] plantilla, params string[][] filas)
+    {
+        using var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(plantilla));
+        var ws = wb.Worksheet("Directorio");
+        for (var f = 0; f < filas.Length; f++)
+            for (var k = 0; k < filas[f].Length; k++) ws.Cell(f + 2, k + 1).Value = filas[f][k];
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task Cargue_masivo_del_directorio_desde_la_web_llega_al_pc()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        var plantilla = await c.GetByteArrayAsync("/api/edificio/directorio/plantilla");
+        var excel = Llenar(plantilla,
+            ["Apartamento", "Torre 1 - 101", "Residente", "Luisa Gómez", "3009998877", "luisa@correo.com", "Sí", "Sí"],
+            ["Apartamento", "Torre 1 - 102", "Residente", "Mario Ruiz", "3105556677", "", "Sí", "No"],
+            ["Oficina", "301", "Empleado", "Nora Díaz", "6015550000", "", "No", "No"]);
+
+        // La vista previa cuenta los cambios y no guarda nada.
+        var (estado, previa) = await ImportarAsync(c, excel, aplicar: false);
+        Assert.Equal(HttpStatusCode.OK, estado);
+        Assert.False(previa.GetProperty("aplicado").GetBoolean());
+        Assert.Equal(2, previa.GetProperty("destinosNuevos").GetArrayLength());
+        Assert.Equal(2, previa.GetProperty("contactosNuevos").GetArrayLength());
+        Assert.Equal(1, previa.GetProperty("contactosActualizados").GetArrayLength());
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio")).GetArrayLength());
+
+        // Con una fila mala no se aplica ninguna, aunque se pida aplicar.
+        var mala = Llenar(plantilla,
+            ["Apartamento", "103", "Residente", "Eva Paz", "3105556677", "", "No", "No"],
+            ["Casa", "104", "Residente", "Iván Sol", "3105556678", "", "No", "No"]);
+        var (_, rechazada) = await ImportarAsync(c, mala, aplicar: true);
+        Assert.False(rechazada.GetProperty("aplicado").GetBoolean());
+        Assert.Equal(3, Assert.Single(rechazada.GetProperty("errores").EnumerateArray()).GetProperty("fila").GetInt32());
+        Assert.Equal(1, (await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio")).GetArrayLength());
+
+        var (_, final) = await ImportarAsync(c, excel, aplicar: true);
+        Assert.True(final.GetProperty("aplicado").GetBoolean());
+        var dir = (await c.GetFromJsonAsync<JsonElement>("/api/edificio/directorio")).EnumerateArray().ToList();
+        Assert.Equal(3, dir.Count);
+        // Lo importado se puede editar enseguida desde la web.
+        var nora = dir.Single(p => p.GetProperty("destino").GetString() == "Oficina 301");
+        (await c.PostAsJsonAsync("/api/edificio/contactos", new
+        {
+            id = nora.GetProperty("contactos")[0].GetProperty("id").GetInt64(), destinoId = nora.GetProperty("id").GetInt64(), tipo = 2,
+            nombre = "Nora Díaz", telefono = "6015550001",
+        })).EnsureSuccessStatusCode();
+
+        // El PC de portería lo recibe, sin duplicar a quien ya existía.
+        Assert.Null((await _sync.SincronizarAsync(new ServidorHttp(f.Cliente()))).Error);
+        var contactos = new DirectorioService(_db, _adminLocal).ListarContactos();
+        Assert.Equal(3, contactos.Count);
+        Assert.Equal("3009998877", contactos.Single(x => x.FullName == "Luisa Gómez").Phone);
+        Assert.Equal("6015550001", contactos.Single(x => x.FullName == "Nora Díaz").Phone);
+    }
+
+    [Fact]
+    public async Task Cargue_masivo_rechaza_archivos_malos_y_sin_permiso()
+    {
+        await PreparadoAsync();
+        var c = await EntrarAsync(_admin);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ImportarAsync(c, [1, 2, 3, 4], false)).Estado);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ImportarAsync(c, [], false)).Estado);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ImportarAsync(c, new byte[Edificio.ImportacionWeb.MaxBytes + 1], false)).Estado);
+
+        // Un zip pequeño que se infla a más del límite.
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        using (var s = zip.CreateEntry("xl/workbook.xml").Open())
+        {
+            var ceros = new byte[1024 * 1024];
+            for (var i = 0; i < 65; i++) s.Write(ceros);
+        }
+        var (estado, datos) = await ImportarAsync(c, ms.ToArray(), false);
+        Assert.Equal(HttpStatusCode.BadRequest, estado);
+        Assert.Contains("demasiado grande", datos.GetProperty("error").GetString());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await f.Cliente().GetAsync("/api/edificio/directorio/plantilla")).StatusCode);
+        c.DefaultRequestHeaders.Remove("X-Stat");
+        Assert.Equal(HttpStatusCode.Forbidden, (await ImportarAsync(c, [1], true)).Estado);
+    }
+
     [Fact]
     public async Task El_administrador_maneja_los_usuarios_desde_la_web()
     {

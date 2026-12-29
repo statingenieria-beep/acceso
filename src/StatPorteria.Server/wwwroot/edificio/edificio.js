@@ -469,6 +469,123 @@ $('form-contacto').addEventListener('submit', (ev) => guardarDialogo(ev, 'dlg-co
 
 $('d-nuevo').addEventListener('click', () => abrirDestino());
 
+// ---------- Cargar el directorio desde Excel ----------
+
+let archivoImportar = null; // contenido ya revisado: se aplica exactamente lo que se vio en el resumen
+let turnoImportar = 0; // descarta la respuesta de un archivo que ya se cambió por otro
+
+$('d-importar').addEventListener('click', () => {
+  $('im-archivo').value = '';
+  limpiarImportacion();
+  $('dlg-importar').showModal();
+});
+
+function limpiarImportacion() {
+  turnoImportar++;
+  archivoImportar = null;
+  $('im-resumen').hidden = true;
+  $('im-resumen').replaceChildren();
+  $('im-error').textContent = '';
+  $('im-aplicar').hidden = false;
+  $('im-aplicar').disabled = true;
+  $('im-aplicar').textContent = 'Aplicar cambios';
+  $('im-cerrar').textContent = 'Cancelar';
+}
+
+async function enviarExcel(contenido, aplicar) {
+  const r = await fetch(`${BASE}/directorio/importar?aplicar=${aplicar}`, {
+    method: 'POST', credentials: 'same-origin', body: contenido,
+    headers: { 'X-Stat': '1', 'Content-Type': 'application/octet-stream' },
+  });
+  if (r.status === 401) { $('dlg-importar').close(); mostrarLogin(); throw new Error('Inicia sesión.'); }
+  const datos = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(datos.error || 'No se pudo leer el archivo.');
+  return datos;
+}
+
+function detalleImportacion(titulo, lineas, abierto) {
+  const MAX = 100;
+  const d = el('details');
+  d.open = abierto;
+  d.append(el('summary', `${titulo} (${lineas.length})`));
+  const ul = el('ul');
+  for (const l of lineas.slice(0, MAX)) ul.append(el('li', l));
+  if (lineas.length > MAX) ul.append(el('li', `… y ${lineas.length - MAX} más`, 'gris'));
+  d.append(ul);
+  return d;
+}
+
+function pintarImportacion(r) {
+  const caja = $('im-resumen');
+  caja.replaceChildren();
+  if (r.aplicado) {
+    caja.append(el('p', `Listo. Se agregaron ${r.destinosNuevos.length} apartamento(s) u oficina(s) y ${r.contactosNuevos.length} persona(s), y se actualizaron ${r.contactosActualizados.length}.`, 'aviso-ok'));
+  } else if (r.errores.length) {
+    caja.append(el('p', 'Todavía no se cargó nada. Corrige estas filas en el Excel, guárdalo y elígelo de nuevo.', 'aviso'),
+      detalleImportacion('Filas por corregir', r.errores.map((e) => (e.fila ? `Fila ${e.fila}: ` : '') + e.mensaje), true));
+  } else if (!r.tieneCambios) {
+    caja.append(el('p', 'El archivo no tiene cambios: todo lo que trae ya está en el directorio.', 'aviso-ok'));
+  } else {
+    if (r.destinosNuevos.length) caja.append(detalleImportacion('Apartamentos y oficinas nuevos', r.destinosNuevos, false));
+    if (r.contactosNuevos.length) caja.append(detalleImportacion('Personas nuevas', r.contactosNuevos, true));
+    if (r.contactosActualizados.length) caja.append(detalleImportacion('Personas que se actualizan', r.contactosActualizados, true));
+    if (r.sinCambios) caja.append(el('p', `${r.sinCambios} persona(s) quedan igual.`, 'gris'));
+  }
+  caja.hidden = false;
+}
+
+$('im-archivo').addEventListener('change', async () => {
+  const f = $('im-archivo').files[0];
+  limpiarImportacion();
+  if (!f) return;
+  const turno = turnoImportar;
+  try {
+    if (!f.name.toLowerCase().endsWith('.xlsx')) throw new Error('Elige un archivo .xlsx, guardado desde la plantilla.');
+    if (f.size > 4 * 1024 * 1024) throw new Error('El Excel supera 4 MB. Usa la plantilla y deja solo los datos del directorio.');
+    $('im-resumen').replaceChildren(el('p', 'Revisando el archivo…', 'gris'));
+    $('im-resumen').hidden = false;
+    const contenido = await f.arrayBuffer();
+    const r = await enviarExcel(contenido, false);
+    if (turno !== turnoImportar) return;
+    pintarImportacion(r);
+    if (!r.errores.length && r.tieneCambios) { archivoImportar = contenido; $('im-aplicar').disabled = false; }
+  } catch (e) {
+    if (turno !== turnoImportar) return;
+    $('im-resumen').hidden = true;
+    $('im-error').textContent = e.message;
+  } finally {
+    // Permite elegir otra vez el mismo archivo después de corregirlo.
+    if (turno === turnoImportar && !archivoImportar) $('im-archivo').value = '';
+  }
+});
+
+$('form-importar').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (!archivoImportar) return;
+  const turno = turnoImportar;
+  $('im-error').textContent = '';
+  $('im-aplicar').disabled = true;
+  $('im-archivo').disabled = true;
+  $('im-aplicar').textContent = 'Cargando…';
+  try {
+    const r = await enviarExcel(archivoImportar, true);
+    if (turno === turnoImportar) {
+      pintarImportacion(r);
+      archivoImportar = null;
+      $('im-archivo').value = '';
+      $('im-aplicar').hidden = r.aplicado;
+      $('im-aplicar').textContent = 'Aplicar cambios';
+      if (r.aplicado) $('im-cerrar').textContent = 'Cerrar';
+    }
+    await intentar(cargarDirectorio);
+  } catch (e) {
+    if (turno !== turnoImportar) return;
+    $('im-error').textContent = e.message;
+    $('im-aplicar').textContent = 'Aplicar cambios';
+    $('im-aplicar').disabled = false;
+  } finally { $('im-archivo').disabled = false; }
+});
+
 // ---------- Usuarios ----------
 
 let usuarios = [];
