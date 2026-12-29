@@ -27,13 +27,13 @@ public sealed record SituacionLicencia(bool PermiteRegistrar, bool PermiteOperar
 }
 
 /// <summary>
-/// Decide si el programa puede registrar según la licencia: prueba de 30 días sin activar, aviso antes de vencer,
+/// Decide si el programa puede registrar según la licencia: prueba de 90 días sin activar, aviso antes de vencer,
 /// 7 días de gracia y luego la política acordada. El reloj del PC no puede retroceder la cuenta: se usa el más alto visto.
 /// La licencia viene firmada por el servidor (ECDSA), así que no se puede alargar editando la base.
 /// </summary>
 public sealed class ControlLicencia(BaseDeDatos db)
 {
-    public const int DiasPrueba = 30;
+    public const int DiasPrueba = 90;
     public const int DiasGracia = 7;
     public const int DiasAvisoVencimiento = 15;
     public const int DiasAvisoSinConexion = 5;

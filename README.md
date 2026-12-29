@@ -64,7 +64,7 @@ Pruebas: `dotnet test tests/StatPorteria.Server.Tests` con un PostgreSQL disponi
 
 ### Licencias en el programa (programa 1.3.0 + servidor 1.4.0)
 
-- `ControlLicencia` (núcleo) decide si se puede registrar. Sin activar: prueba de 30 días. Activado: la licencia
+- `ControlLicencia` (núcleo) decide si se puede registrar. Sin activar: prueba de 90 días. Activado: la licencia
   firmada por el servidor (ECDSA) da el vencimiento, el estado y hasta cuándo vale sin conexión (15 días).
 - Aviso 15 días antes de vencer. Vencida, suspendida o sin conexión: 7 días de gracia con aviso rojo y luego
   **modo consulta** (decisión de STAT): no se registran ingresos ni paquetes nuevos; sí se puede ver, dar salidas,
