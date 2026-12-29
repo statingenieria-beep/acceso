@@ -21,7 +21,22 @@ public static class PlantillaDirectorio
 
     public static void Guardar(string path)
     {
-        using var wb = new XLWorkbook();
+        using var wb = Crear();
+        wb.SaveAs(path);
+    }
+
+    /// <summary>La plantilla como archivo en memoria, para descargarla desde la web.</summary>
+    public static byte[] Bytes()
+    {
+        using var wb = Crear();
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    private static XLWorkbook Crear()
+    {
+        var wb = new XLWorkbook();
         var ws = wb.AddWorksheet(Hoja);
         ws.SetTabColor(XLColor.FromHtml("#1767A0"));
 
@@ -75,7 +90,7 @@ public static class PlantillaDirectorio
         help.Column(1).Width = 110;
 
         ws.SetTabActive();
-        wb.SaveAs(path);
+        return wb;
     }
 
     private static void AddList(IXLRange range, string list)

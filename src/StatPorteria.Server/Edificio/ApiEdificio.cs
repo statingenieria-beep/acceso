@@ -171,6 +171,7 @@ public static class ApiEdificio
         g.MapPost("/contactos/{id:long}/desactivar", async (long id, CambiosWeb cw, Nube.PorteriasNube nube, HttpContext ctx, CancellationToken ct) =>
             await Aplicar(nube, ctx, await cw.DesactivarContactoAsync(Actual(ctx), id, ct)));
         UsuariosWeb.Mapear(g);
+        ImportacionWeb.Mapear(g);
 
         g.MapGet("/cambios", async (CambiosWeb cw, HttpContext ctx, CancellationToken ct) => Results.Ok(await cw.RecientesAsync(Actual(ctx), ct)));
 

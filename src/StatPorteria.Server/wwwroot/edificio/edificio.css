@@ -74,3 +74,13 @@ a.boton { display: inline-block; margin-left: 8px; background: var(--azul, #0050
 .tabla-metricas th { color: #52606D; font-weight: 600; }
 dialog textarea { width: 100%; font: inherit; font-size: 14px; padding: 10px; border: 1px solid var(--borde); border-radius: 8px; resize: vertical; }
 dialog .botones a.boton { text-decoration: none; }
+
+dialog.ancho { width: min(600px, 94vw); }
+.pasos-importar { margin: 8px 0 12px; padding-left: 22px; line-height: 1.6; }
+.pasos-importar input[type=file] { display: block; margin: 6px 0; }
+#im-resumen { max-height: 40vh; overflow-y: auto; }
+#im-resumen details { border: 1px solid var(--linea); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+#im-resumen summary { cursor: pointer; font-weight: 600; color: var(--navy); }
+#im-resumen ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+.aviso-ok { background: #E3F4E8; color: var(--verde); border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-size: 14px; }
+dialog button:disabled { opacity: .45; cursor: default; }

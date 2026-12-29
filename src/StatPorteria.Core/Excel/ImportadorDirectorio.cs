@@ -54,15 +54,25 @@ public sealed class ImportadorDirectorio(BaseDeDatos db, Usuario usuario)
         if (info.Length > MaxBytes)
             throw new ValidationException("El Excel supera 16 MB. Usa la plantilla y conserva solo los datos del directorio.");
 
-        XLWorkbook wb;
+        FileStream stream;
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            wb = new XLWorkbook(stream);
+            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         }
         catch (IOException)
         {
             throw new ValidationException("No se pudo leer el Excel. Guarda y cierra el archivo en Excel antes de importarlo.");
+        }
+        using (stream) return Leer(stream);
+    }
+
+    /// <summary>Lee el Excel ya abierto (o recibido por el servidor web).</summary>
+    public static (List<FilaDirectorio> Filas, List<ErrorFila> Errores) Leer(Stream stream)
+    {
+        XLWorkbook wb;
+        try
+        {
+            wb = new XLWorkbook(stream);
         }
         catch (Exception)
         {

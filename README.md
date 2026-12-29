@@ -126,6 +126,11 @@ Tipo de lugar · Apartamento u oficina · Tipo de persona · Nombre completo · 
 
 La importación muestra una vista previa, aplica todo o nada y nunca borra registros.
 
+Desde el servidor 2.7.0 el administrador también la hace en `/edificio/` (Directorio > Cargar desde Excel), con la misma
+plantilla y las mismas reglas (`ImportadorDirectorio`): `GET /api/edificio/directorio/plantilla` y
+`POST /api/edificio/directorio/importar?aplicar=false|true` (el .xlsx en el cuerpo, máximo 4 MB). Se aplica en la base
+central del edificio y los PC y celulares la reciben en su siguiente sincronización. No pasa por `comandos_puesto`.
+
 ## Interfaz
 
 - Menú lateral con Inicio, Visitantes y Correspondencia (y, para el administrador, Directorio, Reportes y copias,
