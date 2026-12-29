@@ -7,6 +7,10 @@ internal static class Ui
 {
     public static readonly Color Navy = Color.FromArgb(0x0B, 0x1A, 0x33);   // Noche (marca Portería STAT)
     public static readonly Color Blue = Color.FromArgb(0x00, 0x50, 0xFD);   // Azul STAT
+    /// <summary>Abre el video tutorial en el navegador (la dirección lleva al video vigente).</summary>
+    public static void VerTutorial(IWin32Window owner) => Try(owner, () => System.Diagnostics.Process.Start(
+        new System.Diagnostics.ProcessStartInfo("https://porteria.mystatapp.com/tutorial") { UseShellExecute = true }));
+
     public static readonly Color Pale = Color.FromArgb(0xF4, 0xF7, 0xFA);
     public static readonly Color Fondo = Color.FromArgb(0xF3, 0xF6, 0xF9);
     public static readonly Color Borde = Color.FromArgb(0xD5, 0xDE, 0xE7);

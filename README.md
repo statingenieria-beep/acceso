@@ -131,6 +131,12 @@ plantilla y las mismas reglas (`ImportadorDirectorio`): `GET /api/edificio/direc
 `POST /api/edificio/directorio/importar?aplicar=false|true` (el .xlsx en el cuerpo, máximo 4 MB). Se aplica en la base
 central del edificio y los PC y celulares la reciben en su siguiente sincronización. No pasa por `comandos_puesto`.
 
+## Tutorial
+
+`/tutorial` en el servidor lleva al video de YouTube (dirección en `Program.cs`). Lo enlazan el registro y el panel de
+`/edificio/`, la app de celular y el programa del PC (inicio de sesión y menú), así que para cambiar el video basta con
+cambiar esa dirección. Desde el servidor 2.8.0 y el programa 1.13.0.
+
 ## Interfaz
 
 - Menú lateral con Inicio, Visitantes y Correspondencia (y, para el administrador, Directorio, Reportes y copias,

@@ -127,6 +127,8 @@ app.Use(async (ctx, next) =>
 app.UseRateLimiter();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+// Video de ayuda. Las páginas, el celular y el programa del PC enlazan a /tutorial: si el video cambia, solo se cambia aquí.
+app.MapGet("/tutorial", () => Results.Redirect("https://www.youtube.com/watch?v=ZxwN7aRNrg0"));
 app.MapApi();
 app.MapApiEdificio();
 app.MapApiCuentas();
