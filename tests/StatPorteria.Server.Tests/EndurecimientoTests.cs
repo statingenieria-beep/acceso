@@ -190,7 +190,7 @@ public sealed class EndurecimientoTests(ServidorFixture f)
     /// <summary>Lo único que se puede pedir sin haber iniciado sesión (cada una valida su propia clave, código o enlace).</summary>
     private static readonly HashSet<string> Publicas =
     [
-        "GET /salud", "GET /api/estado", "GET /api/licencia/clave-publica", "GET /api/movil/estado", "POST /api/configurar", "POST /api/sesion",
+        "GET /salud", "GET /tutorial", "GET /api/estado", "GET /api/licencia/clave-publica", "GET /api/movil/estado", "POST /api/configurar", "POST /api/sesion",
         "POST /api/edificio/sesion", "POST /api/cuenta/sesion", "POST /api/cuenta/registro", "POST /api/movil/activar", "POST /api/movil/sesion",
         "DELETE /api/movil/sesion", "POST /api/puestos/activar", "GET /api/pase/{porteria:guid}/{uid}", "GET /api/pase/{porteria:guid}/{uid}/qr.svg",
     ];

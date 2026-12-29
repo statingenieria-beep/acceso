@@ -84,6 +84,9 @@ internal sealed class AccesoForm : Form
         botones.Controls.Add(entrar);
         botones.Controls.Add(salir);
         layout.Controls.Add(botones);
+        var tutorial = new LinkLabel { Text = "Ver tutorial (2 min)", AutoSize = true, LinkColor = Ui.Blue, VisitedLinkColor = Ui.Blue, Margin = new Padding(0, 14, 0, 0) };
+        tutorial.LinkClicked += (_, _) => Ui.VerTutorial(this);
+        layout.Controls.Add(tutorial);
 
         AcceptButton = entrar;
         CancelButton = salir;

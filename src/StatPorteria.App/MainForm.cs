@@ -93,7 +93,7 @@ internal sealed class MainForm : Form
         marca.Controls.Add(logo);
         marca.Controls.Add(nombreApp);
 
-        var pie = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = Ui.Navy, Padding = new Padding(6, 12, 0, 0) };
+        var pie = new Panel { Dock = DockStyle.Bottom, Height = 158, BackColor = Ui.Navy, Padding = new Padding(6, 12, 0, 0) };
         pie.Paint += (_, e) =>
         {
             using var pen = new Pen(Color.FromArgb(0x24, 0x39, 0x5E));
@@ -114,6 +114,7 @@ internal sealed class MainForm : Form
         var datos = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Ui.Navy };
         datos.Controls.Add(new Label { Text = usuario.Nombre, AutoSize = true, MaximumSize = new Size(200, 0), Font = Ui.Bold, ForeColor = Color.White, Margin = Padding.Empty });
         datos.Controls.Add(new Label { Text = rol, AutoSize = true, Font = Ui.Pequena, ForeColor = Ui.MenuTexto, Margin = new Padding(0, 2, 0, 8) });
+        datos.Controls.Add(Enlace("Ver tutorial", () => Ui.VerTutorial(this)));
         datos.Controls.Add(Enlace("Cambiar mi contraseña", CambiarClave));
         datos.Controls.Add(Enlace("Cerrar sesión", Salir));
         pie.Controls.Add(datos);
@@ -123,6 +124,7 @@ internal sealed class MainForm : Form
         var opcionesCuenta = new ContextMenuStrip { Font = Ui.Base };
         opcionesCuenta.Items.Add(new ToolStripLabel($"{usuario.Nombre} · {rol}") { Font = Ui.Bold });
         opcionesCuenta.Items.Add(new ToolStripSeparator());
+        opcionesCuenta.Items.Add("Ver tutorial", null, (_, _) => Ui.VerTutorial(this));
         opcionesCuenta.Items.Add("Cambiar mi contraseña", null, (_, _) => CambiarClave());
         opcionesCuenta.Items.Add("Cerrar sesión", null, (_, _) => Salir());
         cuenta.Click += (_, _) => opcionesCuenta.Show(cuenta, new Point(cuenta.Width, 0));
@@ -151,7 +153,7 @@ internal sealed class MainForm : Form
             datos.Visible = !compacto;
             cuenta.Visible = compacto;
             pie.Padding = compacto ? new Padding(0, Ui.Px(12), 0, 0) : new Padding(Ui.Px(6), Ui.Px(12), 0, 0);
-            pie.Height = Ui.Px(compacto ? 70 : 132);
+            pie.Height = Ui.Px(compacto ? 70 : 158);
             alternar.Text = compacto ? "Desplegar menú" : "Recoger menú";
             alternar.Compacto = compacto;
             foreach (var (op, _, _) in _paginas) op.Compacto = compacto;

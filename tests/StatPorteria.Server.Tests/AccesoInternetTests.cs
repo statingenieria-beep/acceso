@@ -41,6 +41,16 @@ public sealed class AccesoInternetTests(ServidorFixture f) : IDisposable
     }
 
     [Fact]
+    public async Task El_tutorial_se_abre_desde_internet_sin_cuenta()
+    {
+        var c = f.Fabrica.CreateClient(new() { AllowAutoRedirect = false });
+        c.DefaultRequestHeaders.Add("CF-Connecting-IP", "203.0.113.20");
+        var r = await c.GetAsync("/tutorial");
+        Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        Assert.Equal("www.youtube.com", r.Headers.Location!.Host);
+    }
+
+    [Fact]
     public async Task El_panel_de_STAT_se_abre_desde_internet_solo_con_Cloudflare_Access()
     {
         var access = f.Fabrica.Services.GetRequiredService<CloudflareAccess>();
