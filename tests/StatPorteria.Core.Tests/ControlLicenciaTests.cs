@@ -59,14 +59,14 @@ public class ControlLicenciaTests : IDisposable
     }
 
     [Fact]
-    public void Sin_activar_hay_prueba_de_30_dias_y_luego_modo_consulta()
+    public void Sin_activar_hay_prueba_de_90_dias_y_luego_modo_consulta()
     {
         var s = Control().Evaluar();
         Assert.True(s.PermiteRegistrar);
         Assert.Equal(NivelAviso.Informativo, s.Nivel);
-        Assert.Contains("quedan 30 días", s.Mensaje);
+        Assert.Contains("quedan 90 días", s.Mensaje);
 
-        Dias(29);
+        Dias(89);
         Assert.Contains("queda 1 día", Control().Evaluar().Mensaje);
         Dias(1);
         s = Control().Evaluar();
@@ -79,7 +79,7 @@ public class ControlLicenciaTests : IDisposable
     public void Atrasar_el_reloj_no_devuelve_dias_de_prueba()
     {
         Control().Evaluar();
-        Dias(31);
+        Dias(91);
         Assert.False(Control().Evaluar().PermiteRegistrar);
         Dias(-20);
         Assert.False(Control().Evaluar().PermiteRegistrar);
@@ -151,8 +151,8 @@ public class ControlLicenciaTests : IDisposable
         var v = visitas.RegistrarIngreso(new NuevoIngreso { AceptoDatos = true, Nombres = "Carlos", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true });
         var e = correo.Recibir(new NuevaCorrespondencia { PlaceId = _apto.Id, ContactId = _ana.Id, Descripcion = "Caja" });
 
-        // La prueba empezó hace 40 días (con el reloj real del PC).
-        Ejecutar("UPDATE license_state SET value = $v WHERE key = 'prueba_inicio'", ("$v", DateTime.UtcNow.AddDays(-40).ToString("O")));
+        // La prueba empezó hace 100 días (con el reloj real del PC).
+        Ejecutar("UPDATE license_state SET value = $v WHERE key = 'prueba_inicio'", ("$v", DateTime.UtcNow.AddDays(-100).ToString("O")));
 
         var ex = Assert.Throws<ValidationException>(() =>
             visitas.RegistrarIngreso(new NuevoIngreso { AceptoDatos = true, Nombres = "Otro", PlaceId = _apto.Id, ContactId = _ana.Id, AutorizoVisitado = true }));

@@ -1,5 +1,5 @@
 'use strict';
-// Cuentas de clientes: registro, edificios con prueba de 30 días, códigos de activación y descarga del programa.
+// Cuentas de clientes: registro, edificios con prueba de 90 días, códigos de activación y descarga del programa.
 // Usa $ y el() de edificio.js. Todo el texto se inserta con textContent (nunca HTML).
 
 async function apiCuenta(metodo, ruta, cuerpo) {
@@ -221,7 +221,7 @@ $('form-cta-edificio').addEventListener('submit', (ev) => {
     if (r.codigo) mostrarCodigoCuenta(r.edificio.nombre, r.codigo);
     else {
       $('cta-codigo').hidden = true;
-      $('cta-error').textContent = `Edificio «${r.edificio.nombre}» creado. La prueba gratis de 30 días ya la usaste con tu primer edificio: comunícate con STAT para la licencia de este.`;
+      $('cta-error').textContent = `Edificio «${r.edificio.nombre}» creado. La prueba gratis de 90 días ya la usaste con tu primer edificio: comunícate con STAT para la licencia de este.`;
     }
   });
 });

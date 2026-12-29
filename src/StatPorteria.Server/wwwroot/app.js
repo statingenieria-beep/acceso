@@ -273,7 +273,7 @@ async function cargarCuentas() {
     const tr = el('tr');
     const acciones = el('td');
     if (c.estado !== 'aprobada') acciones.append(boton('Aprobar', async () => {
-      if (!confirm(`¿Aprobar la cuenta de ${c.nombre} (${c.correo})? Podrá crear edificios con prueba de 30 días.`)) return;
+      if (!confirm(`¿Aprobar la cuenta de ${c.nombre} (${c.correo})? Podrá crear edificios; el primero tiene prueba de 90 días.`)) return;
       await api('POST', `/api/cuentas/${c.id}/aprobar`); await cargarCuentas();
     }));
     if (c.estado !== 'rechazada') acciones.append(boton('Rechazar', async () => {

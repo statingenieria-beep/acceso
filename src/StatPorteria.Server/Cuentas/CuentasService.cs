@@ -23,13 +23,13 @@ public sealed record EdificioCuenta(Guid Id, string Nombre, string? Direccion, I
 
 /// <summary>
 /// Registro de clientes en la web. STAT revisa y aprueba cada cuenta una sola vez; después, cada edificio que la cuenta
-/// crea recibe automáticamente una licencia de prueba (1 portería, 30 días). Ampliar o renovar lo hace STAT.
+/// crea recibe automáticamente una licencia de prueba (1 portería, 90 días). Ampliar o renovar lo hace STAT.
 /// </summary>
 public sealed partial class CuentasService(BaseServidor db, LicenciasService licencias)
 {
     public const string Cookie = "stat_cuenta";
     public static readonly TimeSpan DuracionSesion = TimeSpan.FromHours(8);
-    public const int DiasPrueba = 30;
+    public const int DiasPrueba = 90;
     public const int MaximoEdificios = 20;
     public const int MaximoPendientes = 200;
     private const string Generico = "Correo o contraseña incorrectos.";
@@ -216,7 +216,7 @@ public sealed partial class CuentasService(BaseServidor db, LicenciasService lic
     }
 
     /// <summary>
-    /// Crea un edificio. Solo el primero de cada correo recibe la licencia de prueba (1 portería, 30 días) y su código
+    /// Crea un edificio. Solo el primero de cada correo recibe la licencia de prueba (1 portería, 90 días) y su código
     /// de activación; los demás quedan sin licencia hasta que STAT la cree (Codigo null).
     /// </summary>
     public async Task<(EdificioCuenta Edificio, string? Codigo)> CrearEdificioAsync(Cuenta cuenta, string? nombre, string? direccion,

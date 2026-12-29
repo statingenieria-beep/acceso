@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace StatPorteria.Server.Tests;
 
-/// <summary>Registro de clientes en la web: STAT aprueba la cuenta y sus edificios reciben prueba de 30 días.</summary>
+/// <summary>Registro de clientes en la web: STAT aprueba la cuenta y sus edificios reciben prueba de 90 días.</summary>
 [Collection(ColeccionServidor.Nombre)]
 public sealed class CuentasTests(ServidorFixture f)
 {
@@ -65,7 +65,7 @@ public sealed class CuentasTests(ServidorFixture f)
         Assert.Equal(1, lic.GetProperty("puestos").GetInt32());
         var vence = DateOnly.Parse(lic.GetProperty("vence").GetString()!);
         var hoy = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-5));
-        Assert.Equal(hoy.AddDays(30), vence);
+        Assert.Equal(hoy.AddDays(90), vence);
 
         // El mismo nombre en la misma cuenta no se repite.
         Assert.Contains("ese nombre", await ErrorAsync(await c.PostAsJsonAsync("/api/cuenta/edificios", new { nombre })));
@@ -91,7 +91,7 @@ public sealed class CuentasTests(ServidorFixture f)
 
         // STAT ve el edificio y su licencia de prueba.
         var resumen = (await op.GetFromJsonAsync<JsonElement>("/api/licencias")).GetProperty("licencias").EnumerateArray();
-        Assert.Contains(resumen, l => l.GetProperty("edificio").GetString() == nombre && l.GetProperty("nota").GetString()!.StartsWith("Prueba 30 días"));
+        Assert.Contains(resumen, l => l.GetProperty("edificio").GetString() == nombre && l.GetProperty("nota").GetString()!.StartsWith("Prueba 90 días"));
     }
 
     [Fact]
